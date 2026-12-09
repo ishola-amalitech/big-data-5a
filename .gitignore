@@ -1,0 +1,6 @@
+# Local project guidance
+/AGENTS.md
+/project_roadmap.md
+
+# Local environment variables
+/.env
