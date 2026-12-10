@@ -4,6 +4,7 @@
 
 # Local environment variables
 .env
+.venv/
 
 # Generated baseline output
 /work/baseline_report.csv

@@ -46,7 +46,7 @@ status can show unhealthy while the history endpoint is working.
 | Variable | How the lab uses it |
 | --- | --- |
 | `COHORT` | Compose passes this seed into the Spark container for the standard generator command. For these development runs, we passed `--cohort lab5a-dev` directly. |
-| `WORK_DIR` | Defaults to `./work` on the host. Spark and Pandas mount it at `/home/jovyan/work`, where the measurement wrapper is available under `jobs/`. |
+| `WORK_DIR` | Defaults to `./work` on the host. Spark and Pandas mount it at `/home/jovyan/work`, where the measurement wrapper is available under `benchmarks/`. |
 | `JUPYTER_TOKEN` | Authenticates access to JupyterLab. Set it in the local `.env` and keep the value out of Git and reports. |
 | `JUPYTER_PORT`, `SPARK_UI_PORT`, `SPARK_UI_PORT_2`, `HISTORY_PORT` | Set the host ports for JupyterLab, the live Spark UI, a second Spark UI, and the history server. The defaults are 8888, 4040, 4041, and 18080, respectively. |
 | `BASELINE_DATASET` | Selects the raw export for the standard Pandas Compose command and defaults to `history`. The measured runs select the export explicitly with `--data`. |
@@ -59,7 +59,7 @@ Run these commands from the project root. The measurement wrapper runs Adwoa's o
 as a child process, forwards `--data` and `--out`, and preserves the exit
 status, including 137 when the child receives `SIGKILL`. It uses Python's
 process accounting and Linux cgroup v2 counters inside the container.
-[measure_pandas.py](../work/jobs/measure_pandas.py)
+[measure_pandas.py](../work/benchmarks/measure_pandas.py)
 
 Use `scale` for the generator's volume multiplier, `dataset` for the export
 folder shared by Spark and Pandas, and `run` for the named Pandas container.
@@ -76,7 +76,7 @@ docker compose exec -T spark python /home/jovyan/tools/generate_history.py \
   --cohort lab5a-dev --scale "$scale" --out "/home/jovyan/data/$dataset"
 
 docker compose --profile baseline run -T --name "$run" \
-  pandas /home/jovyan/work/jobs/measure_pandas.py \
+  pandas /home/jovyan/work/benchmarks/measure_pandas.py \
   --data "/home/jovyan/data/$dataset" --out /tmp/baseline_report.csv
 ```
 
