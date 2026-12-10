@@ -6,9 +6,9 @@
 - [config/](config/) contains the Spark and Iceberg settings.
 - [provided_resources/](provided_resources/) contains the supplied generator
   and original Pandas baseline. See the [lab commands](provided_resources/README.md).
-- `work/` is mounted at `/home/jovyan/work`. Put batch scripts in
-  `work/jobs/` and keep authored reports, ADRs, and runbooks at the project root
-  as specified in the brief.
+- [Runtime report](docs/01_runtime_report.md) contains the benchmark results
+  and reproduction commands.
+- `work/` is mounted at `/home/jovyan/work`. Put batch scripts in `work/jobs/`.
 
 ## Local setup
 
