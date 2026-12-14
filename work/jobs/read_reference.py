@@ -1,4 +1,4 @@
-"""Read the product catalogue, promotion calendar, and Finance corrections."""
+"""Validate and read the small files used to look up products, promotions, and corrections."""
 
 import argparse
 import csv
@@ -31,6 +31,8 @@ PROMOTIONS_SCHEMA = T.StructType([
     T.StructField("ends_at_local", T.TimestampNTZType()),
 ])
 
+# Finance gives a replacement discount for a specific order line. Keep the
+# reason and date alongside the amount so applying it later can be audited.
 CORRECTIONS_SCHEMA = T.StructType([
     T.StructField("order_id", T.StringType()),
     T.StructField("line_no", T.IntegerType()),
@@ -41,11 +43,13 @@ CORRECTIONS_SCHEMA = T.StructType([
 
 
 def read_products(spark: SparkSession, path: Path) -> tuple[DataFrame, int]:
+    """Check the catalogue footer and return the typed frame and source row count."""
     files, counts = inventory_parquet(path, "products", {"current": PRODUCTS_SCHEMA})
     return read_parquet(spark, PRODUCTS_SCHEMA, files["current"]), counts["current"]
 
 
 def read_csv(spark: SparkSession, path: Path, schema: T.StructType) -> tuple[DataFrame, int]:
+    """Check CSV record shape before handing typed parsing to Spark."""
     expected_header = schema.fieldNames()
     # Check field count explicitly. Spark CSV can discard extra fields even in FAILFAST mode.
     count = 0
@@ -65,6 +69,8 @@ def read_csv(spark: SparkSession, path: Path, schema: T.StructType) -> tuple[Dat
         except csv.Error as error:
             raise ValueError(f"{path}:{records.line_num}: {error}") from error
 
+    # Parse quoted records consistently and declare local-time and date
+    # formats explicitly. verify_rows forces the parsing errors to surface.
     rows = (
         spark.read.schema(schema)
         .options(
@@ -89,6 +95,7 @@ def read_corrections(spark: SparkSession, path: Path) -> tuple[DataFrame, int]:
 
 
 def main() -> None:
+    """Verify that Spark parses every declared column in each reference file."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export_dir", type=Path)
     args = parser.parse_args()

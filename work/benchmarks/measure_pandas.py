@@ -8,19 +8,26 @@ import sys
 import time
 
 
-def main():
+def main() -> int:
+    """Run the original analyst script and print one JSON measurement record."""
+    # The lab uses cgroup v2. Its counters describe the whole laptop container,
+    # while getrusage below reports on the child process running Pandas.
     cgroup = Path("/sys/fs/cgroup")
     command = [
         sys.executable,
         "/home/jovyan/baseline/analyst_promo_report.py",
         *sys.argv[1:],
     ]
+    # Use a monotonic clock. Keep the nonzero exit status available so we can
+    # still report memory and timing when the analyst script is killed.
     started = time.perf_counter()
     result = subprocess.run(command, check=False)
     elapsed = time.perf_counter() - started
     usage = resource.getrusage(resource.RUSAGE_CHILDREN)
     exit_code = result.returncode
     if exit_code < 0:
+        # subprocess reports signals as negative values. Convert to the shell
+        # convention so a SIGKILL shows up as exit 137 in the benchmark report.
         exit_code = 128 - exit_code
 
     # The child RSS is useful alongside the container peak, which includes page cache.

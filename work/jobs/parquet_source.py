@@ -1,4 +1,4 @@
-"""Validate a raw Parquet export before Spark reads its rows."""
+"""Shared schema validation, Spark loading, and row-count checks for raw Parquet."""
 
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ import pyarrow.parquet as pq
 from pyspark.sql import DataFrame, SparkSession, functions as F, types as T
 
 
+# Arrow describes the schema in the footer. Spark needs its own type objects.
+# In particular, a wall-clock timestamp and a UTC instant have different types.
 SPARK_TYPES: dict[pa.DataType, T.DataType] = {
     pa.string(): T.StringType(),
     pa.int64(): T.LongType(),
@@ -32,6 +34,11 @@ def schema_fields(schema: pa.Schema) -> Iterable[pa.Field[pa.DataType]]:
 def inventory_parquet(
     root: Path, source: str, schemas: dict[str, pa.Schema]
 ) -> tuple[dict[str, list[Path]], dict[str, int]]:
+    """Return file paths and footer row totals by recognized schema.
+
+    Open only the metadata in this pass. A layout outside the declared variants
+    stops the job with the file path and observed schema before any Spark scan.
+    """
     files: dict[str, list[Path]] = {era: [] for era in schemas}
     row_counts = dict.fromkeys(schemas, 0)
     paths = [root] if root.is_file() else sorted(root.rglob("*.parquet"))
@@ -60,6 +67,7 @@ def inventory_parquet(
 
 
 def read_parquet(spark: SparkSession, source_schema: pa.Schema, files: list[Path]) -> DataFrame:
+    """Read files whose footers have already matched the declared Arrow schema."""
     schema = T.StructType([
         T.StructField(field.name, SPARK_TYPES[field.type], field.nullable)
         for field in schema_fields(source_schema)
@@ -73,6 +81,7 @@ def read_parquet(spark: SparkSession, source_schema: pa.Schema, files: list[Path
 
 
 def verify_rows(rows: DataFrame, expected_rows: int, label: str) -> None:
+    """Force a typed Spark scan and compare its row count with the file metadata."""
     # Count non-null values to make Spark read every declared column.
     profile = rows.agg(
         F.count("*").alias("raw_rows"),
@@ -91,12 +100,15 @@ def verify_rows(rows: DataFrame, expected_rows: int, label: str) -> None:
 def inspect_export(
     source: str, schemas: dict[str, pa.Schema], sample_columns: dict[str, tuple[str, ...]]
 ) -> None:
+    """Run the same command-line verification workflow for any Parquet source."""
     parser = argparse.ArgumentParser(description=f"Validate and inspect raw {source} Parquet files.")
     parser.add_argument("source_dir", type=Path)
     parser.add_argument("--sample", action="store_true", help="Read one file per era in Spark.")
     args = parser.parse_args()
     root: Path = args.source_dir
     sample: bool = args.sample
+    # Validate every file even when sample mode reads only one file per layout.
+    # A malformed file elsewhere in the export should still be visible.
     files, row_counts = inventory_parquet(root, source, schemas)
     for era, paths in files.items():
         print(f"{era}: {len(paths):,} files, {row_counts[era]:,} raw rows from footers")
@@ -115,6 +127,7 @@ def inspect_export(
                 rows.select(*sample_columns[era]).show(3, truncate=False)
             expected_rows = row_counts[era]
             if sample:
+                # Compare with the footer of the one file actually selected.
                 with pq.ParquetFile(selected[0]) as parquet:
                     expected_rows = parquet.metadata.num_rows
             verify_rows(rows, expected_rows, era)
