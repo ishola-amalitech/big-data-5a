@@ -7,32 +7,44 @@ the row outcomes by event month, and compares the totals with the raw footers.
 import argparse
 from pathlib import Path
 
-from pyspark.sql import DataFrame, SparkSession, Window, functions as F
+from pyspark.sql import Column, DataFrame, SparkSession, Window, functions as F
 
 from parquet_source import inventory_parquet, read_parquet
 from read_clickstream import SOURCE_SCHEMAS
 from read_reference import read_products, read_promotions
 
 
-def payload_counts(spark: SparkSession, era: str, paths: list[Path]) -> DataFrame:
-    """Count repeated payloads inside one raw layout before normalizing labels."""
+def group_raw_events(spark: SparkSession, era: str, paths: list[Path]) -> DataFrame:
+    """Keep one row per exact payload and count its delivery records."""
     events = read_parquet(spark, SOURCE_SCHEMAS[era], paths)
     # Group by every original field, including nulls. The file name is evidence
     # of delivery and must not make otherwise identical events look different.
-    counts = events.withColumn(
-        "from_resend", F.input_file_name().endswith("-resend.parquet").cast("long")
+    return events.withColumn(
+        "source_file", F.substring_index(F.input_file_name(), "/clickstream/", -1)
     ).groupBy(*events.columns).agg(
         F.count("*").alias("raw_rows"),
-        F.sum("from_resend").alias("resend_rows"),
+        F.count_if(F.col("source_file").endswith("-resend.parquet")).alias("resend_rows"),
+        F.min("source_file").alias("first_source_file"),
     )
-    return counts.select(
+
+
+def normalized_event_type() -> Column:
+    """Map both storefronts' labels to the names used in promotion reporting."""
+    return (
+        F.when(F.col("event_type") == "page_view", "view")
+        .when(F.col("event_type") == "add_to_cart", "cart_add")
+        .otherwise(F.col("event_type"))
+    )
+
+
+def payload_counts(spark: SparkSession, era: str, paths: list[Path]) -> DataFrame:
+    """Project grouped raw payloads onto the diagnostic columns."""
+    return group_raw_events(spark, era, paths).select(
         F.lit(era).alias("era"),
         "event_id",
         "product_id",
         # Translate labels only after comparing the original event details.
-        F.when(F.col("event_type") == "page_view", "view")
-        .when(F.col("event_type") == "add_to_cart", "cart_add")
-        .otherwise(F.col("event_type")).alias("event_type"),
+        normalized_event_type().alias("event_type"),
         # The calendar uses Ghana local time (UTC+00). The Spark session uses UTC.
         F.col("event_ts").cast("timestamp_ntz").alias("event_local"),
         "raw_rows",

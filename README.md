@@ -14,8 +14,9 @@
 | Deliverable | Status |
 | --- | --- |
 | [Runtime report](docs/01_runtime_report.md) | Pandas baseline measured for `cohort_1`. Spark comparison, tuning, and rebuild timings are pending. |
-| [Data findings](docs/02_data_findings.md) | Assigned-cohort development and full-export diagnoses verified. Reconciliation against published Iceberg tables is pending. |
-| Curated pipeline, ADRs, Nana's memo, improvement and recovery evidence | Upcoming milestones. |
+| [Data findings](docs/02_data_findings.md) | Assigned-cohort development and full-export diagnoses verified. Full curated reconciliation is pending. |
+| [Curated history](docs/03_curated_history.md) | Development shopper-events table built. Order lines, promotion reporting, and the full build are pending. |
+| ADRs, Nana's memo, improvement and recovery evidence | Upcoming milestones. |
 
 ## Local setup
 
