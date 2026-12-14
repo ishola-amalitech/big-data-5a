@@ -6,10 +6,16 @@
 - [config/](config/) contains the Spark and Iceberg settings.
 - [provided_resources/](provided_resources/) contains the supplied generator
   and original Pandas baseline. See the [lab commands](provided_resources/README.md).
-- [Runtime report](docs/01_runtime_report.md) contains the benchmark results
-  and reproduction commands.
 - `work/` is mounted at `/home/jovyan/work`. Batch jobs live in `work/jobs/`
   and benchmark tools live in `work/benchmarks/`.
+
+## Submission status
+
+| Deliverable | Status |
+| --- | --- |
+| [Runtime report](docs/01_runtime_report.md) | Pandas baseline measured for `cohort_1`. Spark comparison, tuning, and rebuild timings are pending. |
+| [Data findings](docs/02_data_findings.md) | Assigned-cohort development and full-export diagnoses verified. Reconciliation against published Iceberg tables is pending. |
+| Curated pipeline, ADRs, Nana's memo, improvement and recovery evidence | Upcoming milestones. |
 
 ## Local setup
 
@@ -25,22 +31,25 @@ cp -n .env.example .env
 After filling in the local settings, validate them with
 `docker compose --profile history --profile baseline config --quiet`.
 The raw exports, Iceberg warehouse, and Spark event logs live in Docker volumes.
-The Pandas baseline writes a generated `baseline_report.csv` into `work/`.
+The default Pandas command writes `work/baseline_report.csv`. The measured
+benchmark uses a separate output path inside the named benchmark container.
 If you created volumes using the old Compose location, use
 `docker compose -p provided_resources` from the root to keep using that project.
 
 Version the supplied example configuration, source code, and curated lab
 deliverables. Keep the local environment file, generated datasets, warehouse
-files, and raw logs out of Git.
+files, and raw logs out of Git. Include aggregate counts and run identifiers
+in submitted evidence. Keep row-level customer and order IDs out of reports.
 
 ### Local Python environment
 
-From the project root, use uv to install the locked dependencies into
-`.venv` and run the same strict type checks used for the project jobs.
+The project supports Python 3.13 and was type-checked with Python 3.13.18
+on the host. From the project root, use uv to install the locked
+dependencies into `.venv` and run the strict type checks.
 
 ```sh
 uv sync --locked
-uv run pyright
+uv run --locked pyright
 ```
 
 In VS Code, select the project's `.venv` with **Python: Select Interpreter**

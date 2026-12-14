@@ -1,6 +1,53 @@
 # Runtime report
 
-## Milestone 1 Pandas baseline
+## Assigned cohort setup
+
+The local `.env` sets `COHORT=cohort_1`, the instructor-assigned seed.
+Compose passes it to Spark. Fresh development exports use the
+`cohort_1-dev-002`, `cohort_1-dev-003`, and `cohort_1-dev-005` folders.
+The original development exports and results below remain available
+for comparison.
+
+### Pandas baseline with `cohort_1`
+
+On 2026-12-14 these runs used the supplied Pandas script in a fresh
+container per scale on the same Docker Desktop / WSL 2 lab host. Each
+container had 2 CPUs, 2 GiB of RAM and no additional swap. The lab image
+was `quay.io/jupyter/pyspark-notebook:2026-07-13` with Python 3.13.14,
+Pandas 2.2.3, NumPy 2.4.6 and PyArrow 24.0.0. Input row
+counts come from the Parquet footers. Peak container memory includes file
+cache. Docker confirmed one OOM kill for each failed run.
+
+| Export | Scale | Clickstream rows | Order lines | Elapsed | Peak Pandas RSS | Peak container memory | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `cohort_1-dev-002` | 0.02 | 2,165,073 | 106,023 | 42.81 s | 1,544.21 MiB | 1,492.83 MiB | Exit 0, 74 promotion rows |
+| `cohort_1-dev-003` | 0.03 | 3,236,230 | 159,680 | 47.24 s | 2,108.67 MiB | 2,048.00 MiB | Exit 137, OOM |
+| `cohort_1-dev-005` | 0.05 | 5,396,923 | 265,662 | 43.56 s | 2,106.95 MiB | 2,048.00 MiB | Exit 137, OOM |
+
+The largest tested successful scale was 0.02. Both larger runs were killed
+before reporting that the inputs had loaded. A successful exit establishes
+that the script completed at that scale. The data findings document known
+errors in its promotion metrics. Spark's Docker limits were also rechecked
+at 4 CPUs, 6 GiB and no additional swap. Timings are single runs on this host.
+[Data findings](02_data_findings.md#assigned-cohort-cohort_1)
+
+To reproduce a fresh run, select a scale and export name from the table.
+Run the generator only for an empty or absent output folder. The named
+baseline containers are `lab5a-cohort1-pandas-002`, `-003`, and `-005`
+with the same prefix. Use a fresh container name for another measurement.
+
+```bash
+scale=0.02
+dataset=cohort_1-dev-002
+docker compose exec -T spark bash -c \
+  'python /home/jovyan/tools/generate_history.py --cohort "$COHORT" --scale "$1" --out "/home/jovyan/data/$2"' \
+  bash "$scale" "$dataset"
+docker compose --profile baseline run -T --name lab5a-cohort1-pandas-002-repeat \
+  pandas /home/jovyan/work/benchmarks/measure_pandas.py \
+  --data "/home/jovyan/data/$dataset" --out /tmp/baseline_report.csv
+```
+
+## Milestone 1 Pandas baseline with the provisional seed
 
 All three development exports use the provisional seed `lab5a-dev`. Counts
 come from Parquet metadata. The Pandas service uses 2 CPUs and 2 GiB of
@@ -93,4 +140,6 @@ container is killed before the wrapper can print its summary, check
 `docker inspect` for `OOMKilled` and `docker events` for an `oom` event.
 
 The shared measurement template at `Resources/templates.md` was unavailable
-when these results were recorded.
+when these results were recorded. Before submission, transfer the evidence
+to that template once it is available. The Spark-to-Pandas comparison,
+file-layout experiments, and timed full and monthly builds remain open.

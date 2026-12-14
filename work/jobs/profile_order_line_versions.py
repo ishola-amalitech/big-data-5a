@@ -52,17 +52,9 @@ def match_promotion_windows(
     spark: SparkSession, root: Path, rows: DataFrame, timestamp: str = "order_ts"
 ) -> DataFrame:
     """Match rows to the calendar by the specified timestamp and product category."""
-    products, expected_products = read_products(spark, root / "reference/products.parquet")
+    products, _ = read_products(spark, root / "reference/products.parquet")
     categories = products.select("product_id", F.col("category").alias("product_category"))
-    # A catalogue fan-out would affect both counts and revenue. Validate key
-    # uniqueness before joining so the comparison only measures order versions.
-    product_ids = categories.select("product_id").where(F.col("product_id").isNotNull()).distinct()
-    if product_ids.count() != expected_products:
-        raise ValueError("Product catalogue must have one row per non-null product ID")
-    promotions, expected_promotions = read_promotions(spark, root / "reference/promotions.csv")
-    promo_codes = promotions.select("promo_code").where(F.col("promo_code").isNotNull()).distinct()
-    if promo_codes.count() != expected_promotions:
-        raise ValueError("Promotion calendar must have one row per non-null promotion code")
+    promotions, _ = read_promotions(spark, root / "reference/promotions.csv")
 
     lines = rows.join(F.broadcast(categories), "product_id", "left").alias("lines")
     calendar = F.broadcast(promotions).alias("calendar")
@@ -82,12 +74,47 @@ def match_promotion_windows(
     )
 
 
+def validate_sales_inputs(orders: DataFrame, timestamp: str = "order_ts") -> None:
+    """Stop revenue comparisons when Spark would hide invalid inputs in aggregates."""
+    # Preserve Adwoa's existing eligibility rule. Validate the observed status
+    # vocabulary so an unknown state cannot be counted as a sale by default.
+    invalid_status = F.col("status").isNull() | ~F.col("status").isin(
+        "cancelled", "delivered", "pending", "returned"
+    )
+    gross = F.col("quantity") * F.col("unit_price_ghs")
+    invalid_sale = (
+        F.col("order_id").isNull()
+        | (F.trim("order_id") == "")
+        | F.col(timestamp).isNull()
+        | gross.isNull()
+        | (F.col("quantity") <= 0)
+        | (F.col("unit_price_ghs") < 0)
+        | F.col("discount_ghs").isNull()
+        | (F.col("discount_ghs") < 0)
+        | (F.col("discount_ghs") > gross)
+    )
+    # SQL aggregates skip nulls. Surface the exception before showing totals.
+    checks = orders.agg(
+        F.count_if(invalid_status).alias("invalid_status"),
+        F.count_if((F.col("status") != "cancelled") & invalid_sale).alias("invalid_sale"),
+    ).first()
+    if checks is not None and (checks.invalid_status or checks.invalid_sale):
+        raise ValueError(
+            f"Cannot compare promotion revenue: {checks.invalid_status} rows with missing "
+            f"or unknown status and {checks.invalid_sale} eligible rows with invalid "
+            "order IDs, timestamps or amounts"
+        )
+
+
 def show_changes(spark: SparkSession, root: Path, versions: DataFrame) -> None:
     """Compare raw and latest-version promotion counts using the same window rules."""
+    validate_sales_inputs(versions)
     matched = match_promotion_windows(spark, root, versions)
     eligible = F.col("status") != "cancelled"
     retained_and_eligible = eligible & (F.col("retained_rows") == 1)
     net_revenue = F.col("quantity") * F.col("unit_price_ghs") - F.col("discount_ghs")
+    raw_revenue = F.when(eligible, net_revenue * F.col("raw_rows")).otherwise(0)
+    latest_revenue = F.when(retained_and_eligible, net_revenue).otherwise(0)
 
     # An order with more than one eligible line counts once. Revenue is a sum
     # over its eligible lines, so raw repeat rows can inflate revenue even
@@ -95,10 +122,12 @@ def show_changes(spark: SparkSession, root: Path, versions: DataFrame) -> None:
     impact = matched.groupBy("promotion").agg(
         F.count_distinct(F.when(eligible, F.col("order_id"))).alias("raw_orders"),
         F.count_distinct(F.when(retained_and_eligible, F.col("order_id"))).alias("latest_orders"),
-        F.sum(F.when(eligible, net_revenue * F.col("raw_rows")).otherwise(0)).alias("raw_revenue_ghs"),
-        F.sum(F.when(eligible, net_revenue * F.col("retained_rows")).otherwise(0)).alias("latest_revenue_ghs"),
+        F.sum(raw_revenue).alias("raw_revenue_ghs"),
+        F.sum(latest_revenue).alias("latest_revenue_ghs"),
     ).withColumn("revenue_change_ghs", F.col("latest_revenue_ghs") - F.col("raw_revenue_ghs"))
-    changed = impact.where((F.col("raw_orders") != F.col("latest_orders")) | (F.col("revenue_change_ghs") != 0))
+    changed = impact.where(
+        (F.col("raw_orders") != F.col("latest_orders")) | (F.col("revenue_change_ghs") != 0)
+    )
     print(f"Promotion windows with changed order counts or revenue: {changed.count()}")
     changed.orderBy(F.desc(F.abs("revenue_change_ghs")), "promotion").show(10, truncate=False)
 
@@ -115,13 +144,18 @@ def main() -> None:
         versions = classify_versions(orders).persist()
 
         totals = ("raw_rows", *OUTCOMES)
-        by_month = versions.groupBy("order_month").agg(*[F.sum(name).alias(name) for name in totals])
+        month_totals = [F.sum(name).alias(name) for name in totals]
+        by_month = versions.groupBy("order_month").agg(*month_totals)
         print("Order-line reconciliation by order month:")
         by_month.orderBy("order_month").show(100, truncate=False)
-        total = by_month.agg(*[F.sum(name).alias(name) for name in totals]).first()
-        if total is None or total.raw_rows != expected_rows or total.raw_rows != sum(
-            total[name] for name in OUTCOMES
-        ):
+        # Check each month as well as the footer total. Offsetting month-level
+        # errors could otherwise pass a whole-export check.
+        month_mismatch = F.col("raw_rows") != F.expr(" + ".join(OUTCOMES))
+        total = by_month.agg(
+            *[F.sum(name).alias(name) for name in totals],
+            F.count_if(month_mismatch).alias("unbalanced_months"),
+        ).first()
+        if total is None or total.raw_rows != expected_rows or total.unbalanced_months:
             raise ValueError(f"Order-line reconciliation failed: {total}")
         print(total.asDict())
 
@@ -134,10 +168,11 @@ def main() -> None:
             *[F.count_distinct(F.struct(name)).alias(name) for name in checked_fields],
         )
         print("Repeated line keys and counts of keys whose details changed:")
-        repeated.agg(
-            F.count("*").alias("repeated_keys"),
-            *[F.count_if(F.col(name) > 1).alias(f"changed_{name}") for name in ("detail_versions", *checked_fields)],
-        ).show(truncate=False)
+        change_counts = [
+            F.count_if(F.col(name) > 1).alias(f"changed_{name}")
+            for name in ("detail_versions", *checked_fields)
+        ]
+        repeated.agg(F.count("*").alias("repeated_keys"), *change_counts).show(truncate=False)
         print("Raw and retained rows by status:")
         versions.groupBy("status").agg(
             F.sum("raw_rows").alias("raw_rows"), F.sum("retained_rows").alias("retained_rows")
@@ -146,13 +181,16 @@ def main() -> None:
         # Look at the full sequence for lines whose newest version is cancelled.
         # Keep only examples where the line had a different earlier status.
         cancellations = versions.where(
-            (F.col("rows_for_line") > 1) & (F.col("status") == "cancelled") & (F.col("retained_rows") == 1)
+            (F.col("rows_for_line") > 1)
+            & (F.col("status") == "cancelled")
+            & (F.col("retained_rows") == 1)
         ).select(*LINE_KEY)
         example = versions.join(cancellations, list(LINE_KEY), "left_semi").groupBy(*LINE_KEY).agg(
             F.sort_array(F.collect_list(F.struct("exported_at", "status"))).alias("history"),
             F.count_distinct(F.struct("status")).alias("status_count"),
         ).where(F.col("status_count") > 1).orderBy(*LINE_KEY).limit(1)
-        example.select(*LINE_KEY, "history").show(truncate=False)
+        # The status sequence is sufficient evidence without the order identifier.
+        example.select("history").show(truncate=False)
         show_changes(spark, root, versions)
     finally:
         spark.stop()

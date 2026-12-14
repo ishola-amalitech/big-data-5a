@@ -64,19 +64,13 @@ def classify_payloads(payloads: DataFrame) -> DataFrame:
 
 def show_promotion_impact(spark: SparkSession, root: Path, classified: DataFrame) -> None:
     """Count the extra event rows that would inflate each promotion's metrics."""
-    # A repeated lookup key could multiply the result independently of the
-    # resend. Confirm product and promotion IDs before joining them to events.
-    products, expected_products = read_products(spark, root / "reference/products.parquet")
-    product_ids = products.select("product_id").where(F.col("product_id").isNotNull()).distinct()
-    if product_ids.count() != expected_products:
-        raise ValueError("Product catalogue must have one row per non-null product ID")
-    promotions, expected_promotions = read_promotions(spark, root / "reference/promotions.csv")
-    promotion_codes = promotions.select("promo_code").where(F.col("promo_code").isNotNull()).distinct()
-    if promotion_codes.count() != expected_promotions:
-        raise ValueError("Promotion calendar must have one row per non-null promotion code")
+    # The readers validate lookup keys before a join can multiply event rows.
+    products, _ = read_products(spark, root / "reference/products.parquet")
+    promotions, _ = read_promotions(spark, root / "reference/promotions.csv")
 
     events = classified.where(F.col("event_type").isin("view", "cart_add", "purchase"))
-    events = events.join(F.broadcast(products.select("product_id", "category")), "product_id", "left")
+    categories = F.broadcast(products.select("product_id", "category"))
+    events = events.join(categories, "product_id", "left")
     events = events.withColumnRenamed("category", "product_category")
     # Count category-wide events, or all events for ALL. A boundary event belongs
     # to the window that starts at its timestamp, never the one that just ended.
@@ -131,11 +125,16 @@ def main() -> None:
         print("Clickstream reconciliation by event month:")
         summaries.orderBy("era", "event_month").show(100, truncate=False)
         print("Clickstream reconciliation by era:")
-        # The aggregate must reconcile against both the raw footers and the
-        # sum of mutually exclusive outcomes before reporting promotion impact.
-        for row in summaries.groupBy("era").agg(*[F.sum(name).alias(name) for name in totals]).collect():
+        # Verify the raw footer total per era and every month's allocation.
+        # A mismatch in one month must not offset a mismatch in another.
+        month_mismatch = F.col("raw_rows") != F.expr(" + ".join(outcomes))
+        era_totals = summaries.groupBy("era").agg(
+            *[F.sum(name).alias(name) for name in totals],
+            F.count_if(month_mismatch).alias("unbalanced_months"),
+        )
+        for row in era_totals.collect():
             print(row.asDict())
-            if row.raw_rows != expected_rows[row.era] or row.raw_rows != sum(row[name] for name in outcomes):
+            if row.raw_rows != expected_rows[row.era] or row.unbalanced_months:
                 raise ValueError(f"Clickstream reconciliation failed for {row.era}")
         print("Exact extra copies by event type:")
         classified.where(F.col("extra_copies") > 0).groupBy("event_type").agg(

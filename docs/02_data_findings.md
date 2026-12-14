@@ -1,5 +1,151 @@
 # Data findings
 
+## Assigned cohort `cohort_1`
+
+The instructor-assigned seed is `cohort_1`. The assigned-cohort checks ran
+on 2026-12-14 in the pinned Spark container using `cohort_1-dev-002`
+at scale 0.02 and the full export at scale 1.0. The original
+`lab5a-dev` results below document the provisional run.
+
+Of 2,165,073 raw clickstream rows, 2,156,831 are retained by the
+proposed exact-copy rule. The resend accounts for all 8,242 extra rows,
+and every copy matched an original. None of the extra rows qualified
+for the assigned sample's promotion-window view, cart-add, or purchase
+counts. The earlier provisional sample had a different result.
+
+Spark verified 1,200 catalogue rows, 74 promotion calendar rows, and
+35 Finance records. From 106,023 raw order rows, 101,727 were the most
+recent version of their line and 4,296 were superseded. Of the repeated
+lines, 563 changed status. There were no conflicting latest versions or
+exact extra copies. Selecting the latest version changed the figures for
+four promotion windows. For Black Friday 2025 the reported orders
+fell from 199 to 186 and reported net revenue from GHS 614,915.78 to
+GHS 301,232.20.
+
+The latest order lines included 95,300 full-price lines without a promo
+code, 223 free gifts, 6,176 lines with a positive recorded discount,
+and 28 zero-discount app lines with a matching Finance request.
+The 35 Finance records account for 28 candidate replacements, two
+extra copies, and five requests without a matching order line.
+Using the recorded order clock puts eight candidate replacements
+inside `FS2603A`, for an estimated GHS 647.00 reduction before the
+clock adjustment is considered.
+
+The clock investigation identified 25,469 app order lines one hour
+ahead, including 23 lines that move to a different month after
+adjustment. Adjusting the clock changed orders or revenue in 43 of
+74 promotion windows. All 28 Finance candidates align with the
+`FS2603A` window after adjustment. Five are cancelled and excluded
+by Adwoa's existing rule. The remaining 23 reduce estimated window
+revenue from GHS 22,617.80 to GHS 20,739.30, a GHS 1,878.50 difference.
+
+Among regularly delivered events, 7,033 arrived in a later month.
+The old event labels would miss 5,817 views and 806 cart adds on Black
+Friday 2025. The catalogue and calendar checks found no orphan product
+references or overlapping windows. The Spark applications for the
+order versions, discounts, clickstream duplicates and export quality
+checks were `local-1797247954814`, `local-1797248025258`,
+`local-1797248103483` and `local-1797248304013`, respectively.
+
+### Full export inventory
+
+The standard generator completed on `cohort_1` at scale 1.0 and wrote
+to `/home/jovyan/data/history`. The clickstream row count includes
+resent deliveries.
+
+| Source | Files | Raw rows |
+| --- | ---: | ---: |
+| Clickstream | 9,229 | 107,923,388 |
+| Order lines | 25 | 5,310,290 |
+| Products | 1 | 1,200 |
+| Promotions | 1 | 74 |
+| Finance corrections | 1 | 1,891 |
+| Total | 9,257 | 113,236,843 |
+
+The full order version check retained 5,089,479 lines and accounted
+for the other 220,811 rows as superseded versions. Of those repeated
+keys, 31,012 changed status. No lines needed version review. This
+changed four promotion windows under the recorded order clock. For
+Black Friday 2025 the order count fell from 9,824 to 9,352 and revenue
+after discounts fell from GHS 37,039,292.46 to GHS 18,177,870.76
+in this isolated version comparison. Spark application
+`local-1797248570167` recorded the reconciliation by month.
+
+The full Finance check reconciled 1,891 records to 1,884 candidate
+replacements, two extra exact copies and five unmatched requests.
+Among the latest order lines, 4,764,182 were full-price, 10,773 were
+free gifts and 312,640 had a positive discount already recorded. The
+1,884 candidates had a zero discount recorded. Under the recorded
+clock and cancellation rule, 837 would reduce `FS2603A` revenue by
+GHS 198,483.76. Spark application `local-1797248694071` recorded
+this estimate before the clock adjustment.
+
+The full clickstream reconciliation found **429,495 exact extra
+copies**, all with originals in regular files. That leaves
+107,493,893 events under the exact-copy rule, with no conflicting or
+missing IDs. As in the assigned development sample, none of the
+resend copies entered the reported promotion-window views, cart adds
+or purchases. Spark application `local-1797248815719` recorded the
+counts by event month and event type.
+
+The full clock check linked every latest order line to a storefront
+purchase. It found **1,274,179 app order lines** one hour ahead.
+Adjusting their timestamps moved 34,420 lines to a different day,
+including 1,100 to a different month. The adjustment changed orders
+or revenue in 43 of 74 promotion windows.
+
+For `FS2603A`, the adjusted clock and existing cancellation rule
+bring 1,768 Finance candidates into the revenue calculation. The
+discount estimate reduces window revenue from **GHS 2,731,858.69**
+to **GHS 2,394,819.13**. The reduction is GHS 337,039.56,
+or 12.34% of the pre-correction window revenue (337,039.56 ÷ 2,731,858.69).
+The estimate uses quantity × unit price − discount for each line and
+excludes cancelled lines. The existing rule still includes pending and
+returned lines. Applying the corrections and checking the published
+Iceberg figures are separate milestone work.
+
+The full check also found 345,611 events from regular deliveries
+that arrived in a later month. Using only the legacy labels on Black
+Friday 2025 would miss 285,751 views and 39,024 cart adds. Product
+references and calendar windows passed their checks. Of the 9,229
+clickstream files, 8,843 were microbatch files. Spark application
+`local-1797249652386` completed the full export quality checks.
+
+The submission review also checked every saved month in the full-cohort
+reconciliation and independently scanned all 5,310,290 raw order lines
+for the stricter sales-input checks. Every month balanced, and the
+full export passed those input checks.
+
+All five Spark diagnosis jobs passed after the review on
+`cohort_1-dev-002`, with the outcomes matching the reported counts.
+The new monthly checks reported zero unbalanced groups. The order
+version and export quality review runs are recorded as Spark
+applications `local-1797251263560` and `local-1797251517553`.
+
+### Reproduce the assigned-cohort checks
+
+From the project root, use Spark and the generated full export. Set
+`export_dir=/home/jovyan/data/cohort_1-dev-002` for the development
+recheck. The commands stop at the first failing check. They read the
+inputs and print evidence to the terminal and Spark event logs.
+
+```sh
+(
+  set -e
+  export_dir=/home/jovyan/data/history
+  for job in read_reference profile_order_line_versions profile_order_discounts \
+    profile_clickstream_duplicates profile_export_quality; do
+    docker compose exec -T spark spark-submit \
+      "/home/jovyan/work/jobs/$job.py" "$export_dir"
+  done
+)
+```
+
+## Provisional seed `lab5a-dev`
+
+The sections below preserve the preliminary findings from the earlier
+provisional seed. Use the assigned-cohort section above for submission figures.
+
 ## Clickstream file layouts
 
 The first check used the `dev-002` development export at scale `0.02`
@@ -30,8 +176,8 @@ in the error.
 Spark read 63,901 legacy rows and 22 platform rows in the two sample
 files. In the all-file run it read every declared column, and its row
 counts matched the footer totals for both eras. The all-file run is
-recorded as Spark application `local-1796912179656`. Verification on
-the full cohort export is pending.
+recorded as Spark application `local-1796912179656`. The assigned-cohort
+rerun is recorded above.
 
 To see the columns and a few example rows, run from the project root.
 
@@ -52,10 +198,10 @@ The orders export has one row per exported order line. An order can
 contain several lines, so the pair `(order_id, line_no)` identifies
 the line across exports. We preserve every raw row at this step.
 
-| Export era | Example path under `orders/` | Customer ID in sample | Files | Raw rows |
+| Export era | Example path under `orders/` | Customer ID format | Files | Raw rows |
 | --- | --- | --- | ---: | ---: |
-| Legacy | `export_date=2024-11-02/part-00000.parquet` | `189279` as an integer | 9 | 31,232 |
-| New platform | `export_date=2025-08-02/part-00000.parquet` | `C0168508` as text | 16 | 74,186 |
+| Legacy | `export_date=2024-11-02/part-00000.parquet` | Integer | 9 | 31,232 |
+| New platform | `export_date=2025-08-02/part-00000.parquet` | Text with a `C` prefix and leading zeros | 16 | 74,186 |
 | Total | | | 25 | 105,418 |
 
 Only `customer_id` changes type between the two layouts. The
@@ -70,7 +216,7 @@ In the all-file run, Spark read every declared column and matched the
 footer totals for both eras. Its application ID was
 `local-1796914389007`. A disposable file with `customer_id` set to
 the floating-point type was rejected before Spark read any rows.
-Verification on the full cohort export is pending.
+The assigned-cohort rerun is recorded above.
 
 ```bash
 docker compose exec -T spark spark-submit \
@@ -108,7 +254,7 @@ docker compose exec -T spark spark-submit \
   /home/jovyan/data/dev-002
 ```
 
-Verification on the full cohort export is pending.
+The assigned-cohort rerun is recorded above.
 
 ## Clickstream resends and duplicate event IDs
 
@@ -139,10 +285,10 @@ one promotion.
 
 ### Results on `dev-002`
 
-The February 16 resend file contained 11,192 extra copies. Every row
+The 2026-02-16 resend file contained 11,192 extra copies. Every row
 matched a regular export row on all event fields. A separate Parquet check
-traced the original rows to seven files under February 9–15 arrival folders.
-The events themselves happened February 9–12. The full scan found no
+traced the original rows to seven arrival folders from 2026-02-09 through
+2026-02-15. The events occurred from 2026-02-09 through 2026-02-12. The full scan found no
 other exact copies, conflicting IDs, or missing IDs.
 
 | Scope | Raw rows | Would retain | Extra copies | Rows needing ID review |
@@ -174,7 +320,7 @@ ordinary-day comparisons are separate checks.
 Spark application `local-1796915824624` printed the reconciliation for
 each event month. This was a read-only diagnosis. The retention counts describe the
 proposed cleaning rule. Applying it when publishing the curated tables
-and verifying it on the full cohort export are pending.
+is pending. The assigned-cohort verification is recorded above.
 
 ## Repeated order-line exports
 
@@ -195,9 +341,9 @@ review instead of selecting an arbitrary winner.
 On `dev-002`, Spark found **4,436 repeated line keys**, all from orders
 placed in November 2025. Of those, 3,722 repeated the same business details
 at a later export time and 714 changed status. Quantity, unit price and
-discount did not change within these repeated keys. For example, order
-`KK-1029026` line 1 was `pending` in the December 2 export and
-`cancelled` in the January 5 export. Keeping the older version would leave
+discount did not change within these repeated keys. One line changed from
+`pending` in the 2025-12-02 export to `cancelled` in the 2026-01-05 export.
+Keeping the older version would leave
 that line eligible for a sales total even though a later export cancelled it.
 
 | Order period | Raw rows | Would retain | Superseded rows | Exact extra copies | Rows for review |
@@ -224,8 +370,8 @@ the reconciliation by order month. An additional in-memory Spark check
 (`local-1796918114484`) verified exact copies, a later cancellation,
 conflicting latest versions, missing export times, invalid line numbers
 and distinct lines on the same order. This was a read-only diagnosis on the
-development export. Verification on the full cohort and application in
-the curated build are pending.
+development export. See the assigned-cohort results above. Applying
+the rule in the curated build is pending.
 
 ```bash
 docker compose exec -T spark spark-submit \
@@ -263,14 +409,14 @@ creating them from the correction list.
 
 The two extra Finance records are exact copies. All five missing items
 carry the customer complaint refund reason. These outcomes describe the
-development export. Recheck them against the assigned cohort history.
+development export. See the assigned-cohort reconciliation above.
 
 ### Effect on promotion revenue using the recorded order clock
 
 All 30 matched candidates are app order lines tagged `FS2603A`.
 The Finance amounts total GHS 20,311.08 across those lines. Only 10
 have an order timestamp inside the promotion's recorded Fashion window
-on March 18, 2026 from 21:00 to 23:00 local time. The other 20 are in the
+on 2026-03-18 from 21:00 to 23:00 local time. The other 20 are in the
 right category but outside the window. A stored promotion code alone
 does not put a line in the calendar window.
 
@@ -303,7 +449,7 @@ All **100,982 latest order lines** had storefront evidence. The normal gap
 was 5–59 seconds, with the storefront event first. Another **25,335 app
 lines** had a gap of 3,605–3,659 seconds. Web and WhatsApp lines were in
 the normal range. Subtracting the extra hour places the affected app orders
-from March 1, 2025 through April 30, 2026. **765 lines change date**
+from 2025-03-01 through 2026-04-30. **765 lines change date**
 after that adjustment, including **24 that change month**.
 
 Apply the one-hour subtraction only to rows supported by the order
@@ -351,8 +497,8 @@ docker compose exec -T spark spark-submit \
   numeric portion of both customer ID formats on all 100,982 latest order lines.
   Keep the raw IDs for traceability.
 - **Bulk purchases.** All 644 latest order lines with quantities of
-  20 or more belong to the same customer number. It appears as `100001`
-  and `C0100001` in the two order layouts across 226 distinct orders.
+  20 or more belong to one customer, represented in both order layouts
+  across 226 distinct orders.
   Several orders contain such lines and the maximum quantity is 200 in
   both formats. The repeated pattern supports keeping the lines. Dropping
   or capping the quantities would change order revenue.
@@ -400,6 +546,6 @@ docker compose exec -T spark spark-submit \
 | Total | 2,263,412 | All raw rows accounted for in the development diagnosis. |
 
 The read-only checks used `dev-002` with the development seed.
-Verification on the assigned full cohort and reconciliation against the
-actual curated Iceberg tables are pending. The usual return treatment
-and design of the ordinary-day comparison belong to the next milestone.
+The assigned full-cohort checks are recorded above. Reconciliation against
+the actual curated Iceberg tables, return treatment, and ordinary-day
+comparison design belong to the next milestone.

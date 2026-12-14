@@ -5,7 +5,7 @@ import csv
 from pathlib import Path
 
 import pyarrow as pa
-from pyspark.sql import DataFrame, SparkSession, types as T
+from pyspark.sql import DataFrame, SparkSession, functions as F, types as T
 
 from parquet_source import inventory_parquet, read_parquet, verify_rows
 
@@ -45,7 +45,11 @@ CORRECTIONS_SCHEMA = T.StructType([
 def read_products(spark: SparkSession, path: Path) -> tuple[DataFrame, int]:
     """Check the catalogue footer and return the typed frame and source row count."""
     files, counts = inventory_parquet(path, "products", {"current": PRODUCTS_SCHEMA})
-    return read_parquet(spark, PRODUCTS_SCHEMA, files["current"]), counts["current"]
+    products = read_parquet(spark, PRODUCTS_SCHEMA, files["current"])
+    # Reject a missing or repeated lookup key before a join can drop or multiply rows.
+    if products.select("product_id").dropna().distinct().count() != counts["current"]:
+        raise ValueError(f"{path}: expected one row per non-null product ID")
+    return products, counts["current"]
 
 
 def read_csv(spark: SparkSession, path: Path, schema: T.StructType) -> tuple[DataFrame, int]:
@@ -57,6 +61,8 @@ def read_csv(spark: SparkSession, path: Path, schema: T.StructType) -> tuple[Dat
         records = csv.reader(stream, strict=True)
         try:
             header = next(records, None)
+            if header is not None and len(set(header)) != len(header):
+                raise ValueError(f"{path}: duplicate names in the CSV header")
             if header != expected_header:
                 raise ValueError(f"{path}: expected header {expected_header}, found {header}")
             for record in records:
@@ -87,7 +93,25 @@ def read_csv(spark: SparkSession, path: Path, schema: T.StructType) -> tuple[Dat
 
 
 def read_promotions(spark: SparkSession, path: Path) -> tuple[DataFrame, int]:
-    return read_csv(spark, path, PROMOTIONS_SCHEMA)
+    """Reject invalid window keys and boundaries before comparing promotion totals."""
+    promos, expected_rows = read_csv(spark, path, PROMOTIONS_SCHEMA)
+    valid_code = F.when(F.trim("promo_code") != "", F.col("promo_code"))
+    invalid_window = (
+        F.col("starts_at_local").isNull()
+        | F.col("ends_at_local").isNull()
+        | (F.col("starts_at_local") >= F.col("ends_at_local"))
+        | F.col("category").isNull()
+        | (F.trim("category") == "")
+    )
+    checks = promos.agg(
+        F.count_distinct(valid_code).alias("distinct_codes"),
+        F.count_if(invalid_window).alias("invalid_windows"),
+    ).first()
+    if checks is None or checks.distinct_codes != expected_rows:
+        raise ValueError(f"{path}: expected one non-blank promotion code per row")
+    if checks.invalid_windows:
+        raise ValueError(f"{path}: {checks.invalid_windows} invalid calendar windows")
+    return promos, expected_rows
 
 
 def read_corrections(spark: SparkSession, path: Path) -> tuple[DataFrame, int]:
@@ -107,12 +131,15 @@ def main() -> None:
         for label, reader, path in (
             ("products", read_products, root / "reference/products.parquet"),
             ("promotions", read_promotions, root / "reference/promotions.csv"),
-            ("Finance corrections", read_corrections, root / "corrections/finance_corrections.csv"),
+            (
+                "Finance corrections",
+                read_corrections,
+                root / "corrections/finance_corrections.csv",
+            ),
         ):
             rows, expected_rows = reader(spark, path)
             verify_rows(rows, expected_rows, label)
             rows.printSchema()
-            rows.show(3, truncate=False)
     finally:
         spark.stop()
 

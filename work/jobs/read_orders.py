@@ -35,7 +35,8 @@ SOURCE_SCHEMAS: dict[str, pa.Schema] = {
     "platform": pa.schema(COMMON_FIELDS + [("customer_id", pa.string())]),
 }
 
-SAMPLE_COLUMNS = ("customer_id", "quantity", "unit_price_ghs", "discount_ghs", "status")
+# The printed schema shows the ID type. Keep sample values free of customer IDs.
+SAMPLE_COLUMNS = ("quantity", "unit_price_ghs", "discount_ghs", "status")
 
 
 def read_order_lines(spark: SparkSession, root: Path) -> tuple[DataFrame, int]:

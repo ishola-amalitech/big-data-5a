@@ -101,7 +101,9 @@ def inspect_export(
     source: str, schemas: dict[str, pa.Schema], sample_columns: dict[str, tuple[str, ...]]
 ) -> None:
     """Run the same command-line verification workflow for any Parquet source."""
-    parser = argparse.ArgumentParser(description=f"Validate and inspect raw {source} Parquet files.")
+    parser = argparse.ArgumentParser(
+        description=f"Validate and inspect raw {source} Parquet files."
+    )
     parser.add_argument("source_dir", type=Path)
     parser.add_argument("--sample", action="store_true", help="Read one file per era in Spark.")
     args = parser.parse_args()
