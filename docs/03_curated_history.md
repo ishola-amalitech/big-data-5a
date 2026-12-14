@@ -42,6 +42,64 @@ Spark SQL's `VERSION AS OF`. The rerun, `local-1797259095876`, committed
 snapshot `3290218636762120731` and verified the counts for all 26
 layout and event-month groups against the published snapshot.
 
+## Order lines
+
+Build the shopper-events table first, using the same source export and
+namespace. The order job pins the committed shopper-events snapshot it
+uses as timestamp and customer evidence.
+
+```bash
+docker compose exec -T spark spark-submit \
+  /home/jovyan/work/jobs/build_order_lines.py \
+  /home/jovyan/data/cohort_1-dev-002 --namespace development
+```
+
+The [order-line job](../work/jobs/build_order_lines.py) keeps one row per
+`(order_id, line_no)`, selecting the newest version by export time.
+It accounts for older versions and exact extra copies by the recorded
+order month. Ambiguous latest versions or missing export timestamps stop
+the write. For example, a line first marked pending and later marked
+cancelled is kept with its final status.
+
+The job uses the last storefront purchase event for each order, which
+lets several lines share the same lookup without multiplying rows. It
+validates the link by checking that the customer numbers agree. A normal
+order follows the purchase event by 5–59 seconds. An app order with a
+gap of 3,605–3,659 seconds is moved back one hour. A missing purchase
+clock, a conflicting customer, or a gap outside these rules stops the
+write for review.
+
+The table keeps the original order time beside the corrected time and
+stores the adjustment in seconds. It retains all supported statuses and
+the recorded decimal prices and discounts, including full-price lines
+and free gifts. Finance's replacement discounts are applied in a later
+milestone. Iceberg partitions the output by corrected order month, and
+the job verifies counts, unique line keys within each month, line
+amounts, and the number of corrected timestamps from the new snapshot.
+
+### Development reconciliation
+
+| Outcome | Rows |
+| --- | ---: |
+| Raw order lines | 106,023 |
+| Superseded versions | 4,296 |
+| Exact extra copies or rows needing version review | 0 |
+| Published latest lines | 101,727 |
+| Published lines adjusted by one hour | 25,469 |
+| Adjusted lines that changed day | 767 |
+| Adjusted lines that changed month | 23 |
+
+Spark application `local-1797265221426` used shopper-events snapshot
+`3290218636762120731` and committed order-lines snapshot
+`4453205700751049957`. The verification matched all 24 corrected
+months. The build found no unmatched purchase clocks, customer
+mismatches, or invalid catalogue, status, or money values.
+
+An independent SQL read of the same snapshot
+(`local-1797265307557`) confirmed 101,727 globally unique line keys and
+verified that 223 free-gift lines, 5,557 cancelled lines, and 3,209
+returned lines were preserved.
+
 ## Promotion comparison design
 
 **Working baseline\*** · Compare a Wednesday Fashion sale from 21:00

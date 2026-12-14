@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pyspark.sql import DataFrame, SparkSession, functions as F
 
+from order_clock import align_order_clock, order_customer_number, purchase_clock_evidence
 from parquet_source import inventory_parquet, read_parquet
 from profile_order_discounts import assess_corrections, show_revenue_impact
 from profile_order_line_versions import (
@@ -104,27 +105,14 @@ def show_event_checks(spark: SparkSession, root: Path, events: DataFrame) -> Non
 
 def compare_order_clocks(orders: DataFrame, events: DataFrame) -> DataFrame:
     """Compare each latest order line with an independent storefront timestamp."""
-    # Storefront purchases name their order. Use one evidence row per order
-    # so a multi-line order or a resent purchase cannot multiply the join.
-    purchases = events.where((F.col("event_type") == "purchase") & F.col("order_id").isNotNull())
-    purchase_evidence = purchases.groupBy("order_id").agg(
-        F.max("event_local").alias("last_purchase"),
-        F.count("*").alias("purchase_rows"),
-        F.min("customer_id").alias("min_purchase_customer"),
-        F.max("customer_id").alias("max_purchase_customer"),
-        F.count_if(
-            F.col("customer_id").isNull() | (F.col("customer_id") <= 0)
-        ).alias("unusable_purchase_customer_rows"),
-    )
+    purchase_evidence = purchase_clock_evidence(events, "event_local")
     order_ids = orders.select("order_id").distinct()
     missing_orders = purchase_evidence.join(order_ids, "order_id", "left_anti").count()
     print(f"Storefront purchase order IDs missing from latest order lines: {missing_orders}")
-    compared = orders.join(purchase_evidence, "order_id", "left").withColumn(
-        "gap_seconds", F.timestamp_diff("SECOND", F.col("last_purchase"), F.col("order_ts"))
-    )
+    compared = align_order_clock(orders, purchase_evidence)
     # Compare the two customer ID representations via the linked order.
     # Report missing evidence separately because SQL comparisons skip nulls.
-    customer_number = F.regexp_extract("customer_id", r"^C?(\d+)$", 1).try_cast("bigint")
+    customer_number = order_customer_number()
     customer_mismatch = (
         (F.col("min_purchase_customer") != customer_number)
         | (F.col("max_purchase_customer") != customer_number)
@@ -143,21 +131,7 @@ def compare_order_clocks(orders: DataFrame, events: DataFrame) -> DataFrame:
         F.count_if(customer_number.isNull()).alias("unrecognized_customer_id"),
     ).orderBy("channel").show()
 
-    # A second cluster with the same seconds range plus exactly 3,600 seconds
-    # provides evidence for an hour shift. Show unusual gaps for review.
-    # The estimate only corrects app rows supported by that signature.
-    gap = F.col("gap_seconds")
-    shifted = (F.col("channel") == "app") & gap.between(3605, 3659)
-    estimated_time = F.when(shifted, F.expr("order_ts - INTERVAL 1 HOUR")).otherwise(
-        F.col("order_ts")
-    )
-    return compared.withColumn(
-        "clock_case",
-        F.when(gap.isNull(), "missing event clock")
-        .when(shifted, "app clock one hour ahead")
-        .when(gap.between(5, 59), "normal gap")
-        .otherwise("other gap"),
-    ).withColumn("estimated_order_ts", estimated_time)
+    return compared
 
 
 def show_order_checks(

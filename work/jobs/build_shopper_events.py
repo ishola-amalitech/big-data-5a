@@ -10,8 +10,8 @@ from pathlib import Path
 
 from pyspark import StorageLevel
 from pyspark.sql import DataFrame, SparkSession, functions as F
-from pyspark.sql.functions.partitioning import months
 
+from iceberg_tables import write_monthly_table
 from parquet_source import inventory_parquet
 from profile_clickstream_duplicates import (
     classify_payloads,
@@ -126,26 +126,9 @@ def write_events(
         F.col("price_ghs").alias("price_ghs_raw"),
         F.col("price_pesewas").alias("price_pesewas_raw"),
     )
-    create_namespace = f"CREATE NAMESPACE IF NOT EXISTS lake.{namespace}"
-    # PySpark leaves the unused positional SQL-parameter list untyped.
-    spark.sql(create_namespace)  # pyright: ignore[reportUnknownMemberType]
-    writer = events.writeTo(table)
-    if spark.catalog.tableExists(table):
-        # Overwrite all rows while preserving the existing table and snapshots.
-        writer.overwrite(F.lit(True))
-    else:
-        writer.using("iceberg").partitionedBy(months("event_ts")).create()
-
-    # Use the current Iceberg branch reference to pin the verification. The
-    # local Hadoop catalog is intended to have a single writer.
-    snapshot = spark.table(f"{table}.refs").where(F.col("name") == "main").first()
-    if snapshot is None:
-        raise RuntimeError(f"{table}: committed snapshot reference not found")
-    snapshot_id: int = snapshot.snapshot_id
-    print(f"Committed {table} snapshot {snapshot_id}")
-    # Spark 4 uses native time-travel syntax for catalog tables.
-    read_snapshot = f"SELECT * FROM {table} VERSION AS OF {snapshot_id}"
-    published = spark.sql(read_snapshot)  # pyright: ignore[reportUnknownMemberType]
+    snapshot_id, published = write_monthly_table(
+        spark, events, namespace, "shopper_events", "event_ts"
+    )
     month_counts = (
         published
         .groupBy("era", F.date_format("event_ts", "yyyy-MM").alias("event_month"))

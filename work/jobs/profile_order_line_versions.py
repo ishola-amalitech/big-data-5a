@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from pyspark.sql import DataFrame, SparkSession, Window, functions as F
+from pyspark.sql import Column, DataFrame, SparkSession, Window, functions as F
 
 from read_orders import read_order_lines
 from read_reference import read_products, read_promotions
@@ -74,15 +74,17 @@ def match_promotion_windows(
     )
 
 
-def validate_sales_inputs(orders: DataFrame, timestamp: str = "order_ts") -> None:
-    """Stop revenue comparisons when Spark would hide invalid inputs in aggregates."""
-    # Preserve Adwoa's existing eligibility rule. Validate the observed status
-    # vocabulary so an unknown state cannot be counted as a sale by default.
-    invalid_status = F.col("status").isNull() | ~F.col("status").isin(
+def invalid_order_status() -> Column:
+    """Flag missing or unfamiliar order statuses."""
+    return F.col("status").isNull() | ~F.col("status").isin(
         "cancelled", "delivered", "pending", "returned"
     )
+
+
+def invalid_order_values(timestamp: str = "order_ts") -> Column:
+    """Flag values that would make a line's timestamp or amount unusable."""
     gross = F.col("quantity") * F.col("unit_price_ghs")
-    invalid_sale = (
+    return (
         F.col("order_id").isNull()
         | (F.trim("order_id") == "")
         | F.col(timestamp).isNull()
@@ -93,10 +95,17 @@ def validate_sales_inputs(orders: DataFrame, timestamp: str = "order_ts") -> Non
         | (F.col("discount_ghs") < 0)
         | (F.col("discount_ghs") > gross)
     )
+
+
+def validate_sales_inputs(orders: DataFrame, timestamp: str = "order_ts") -> None:
+    """Stop revenue comparisons when Spark would hide invalid inputs in aggregates."""
     # SQL aggregates skip nulls. Surface the exception before showing totals.
+    # Keep Adwoa's existing eligibility rule for this read-only comparison.
     checks = orders.agg(
-        F.count_if(invalid_status).alias("invalid_status"),
-        F.count_if((F.col("status") != "cancelled") & invalid_sale).alias("invalid_sale"),
+        F.count_if(invalid_order_status()).alias("invalid_status"),
+        F.count_if(
+            (F.col("status") != "cancelled") & invalid_order_values(timestamp)
+        ).alias("invalid_sale"),
     ).first()
     if checks is not None and (checks.invalid_status or checks.invalid_sale):
         raise ValueError(

@@ -1,0 +1,39 @@
+"""Publish and read pinned snapshots in the lab's single-writer Iceberg catalog."""
+
+from pyspark.sql import DataFrame, SparkSession, functions as F
+from pyspark.sql.functions.partitioning import months
+
+
+def read_current_snapshot(spark: SparkSession, table: str) -> tuple[int, DataFrame]:
+    """Return the main snapshot ID and a DataFrame pinned to that version."""
+    if not spark.catalog.tableExists(table):
+        raise ValueError(f"{table} does not exist")
+    snapshot = spark.table(f"{table}.refs").where(F.col("name") == "main").first()
+    if snapshot is None:
+        raise ValueError(f"{table} has no committed snapshot")
+    snapshot_id: int = snapshot.snapshot_id
+    # Pin downstream reads and verification to this version, even if a later
+    # rebuild changes the current table. Spark 4 supplies the SQL syntax.
+    query = f"SELECT * FROM {table} VERSION AS OF {snapshot_id}"
+    return snapshot_id, spark.sql(query)  # pyright: ignore[reportUnknownMemberType]
+
+
+def write_monthly_table(
+    spark: SparkSession, rows: DataFrame, namespace: str, name: str, timestamp: str
+) -> tuple[int, DataFrame]:
+    """Commit a batch and return the snapshot to verify against reconciled inputs."""
+    # The job supplies a fixed table name and an argparse-validated namespace.
+    create_namespace = f"CREATE NAMESPACE IF NOT EXISTS lake.{namespace}"
+    # PySpark leaves the unused positional SQL-parameter list untyped.
+    spark.sql(create_namespace)  # pyright: ignore[reportUnknownMemberType]
+    table = f"lake.{namespace}.{name}"
+    writer = rows.writeTo(table)
+    if spark.catalog.tableExists(table):
+        # A full refresh replaces rows while preserving the table's metadata,
+        # partition evolution, and prior snapshots for audit.
+        writer.overwrite(F.lit(True))
+    else:
+        writer.using("iceberg").partitionedBy(months(timestamp)).create()
+    snapshot_id, published = read_current_snapshot(spark, table)
+    print(f"Committed {table} snapshot {snapshot_id}")
+    return snapshot_id, published
