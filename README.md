@@ -17,7 +17,8 @@
 | [Data findings](docs/02_data_findings.md) | Development and full-export diagnoses verified for `cohort_1`. |
 | [Curated history](docs/03_curated_history.md) | Three Iceberg tables verified on development and full exports. The first full rebuild took 29 min 53 s. The prior-week baseline is provisional. |
 | [Iceberg evolution and Finance corrections](docs/04_iceberg_evolution.md) | Schema and partition changes, Finance replacements, and two full-cohort March reruns verified. Both reruns exceeded the three-minute target. |
-| ADRs, Nana's memo, improvement and recovery evidence | Upcoming milestones. |
+| [Flash Sale Planner](docs/05_flash_sale_planner.md) | Improvement for comparing flash-sale slots, sales forecasts, stock checks, and break-even scenarios. |
+| ADRs, Nana's memo, and recovery evidence | Upcoming milestones. |
 
 ## Local setup
 

@@ -7,6 +7,7 @@ dependencies = [
     "pandas==2.2.3",
     "pyarrow==24.0.0",
     "pyspark==4.1.2",
+    "streamlit>=1.40,<2",
 ]
 
 [dependency-groups]
@@ -16,5 +17,5 @@ dev = [
 ]
 
 [tool.pyright]
-include = ["work/jobs", "work/benchmarks"]
+include = ["work/jobs", "work/benchmarks", "work/planner"]
 typeCheckingMode = "strict"
