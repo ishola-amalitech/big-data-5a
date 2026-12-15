@@ -156,6 +156,42 @@ The new monthly checks reported zero unbalanced groups. The order
 version and export quality review runs are recorded as Spark
 applications `local-1797251263560` and `local-1797251517553`.
 
+### Reconciliation and decision risk
+
+The full export reconciles as follows. Each row in a source is
+accounted for at that source's grain.
+
+| Source | Received | Retained or applied | Other outcomes |
+| --- | ---: | ---: | --- |
+| Shopper events | 107,923,388 | 107,493,893 | 429,495 exact copies |
+| Order lines | 5,310,290 | 5,089,479 | 220,811 superseded versions |
+| Products | 1,200 | 1,200 | Every catalogue key verified |
+| Promotions | 74 | 74 | One result per calendar code |
+| Finance requests | 1,891 | 1,884 | Two extra copies and five no-match requests |
+
+The following priority uses the size or reach of the distortion in
+the observed checks. The individual experiments isolate different
+effects. Their differences cannot be added together.
+
+1. **Repeated order versions.** Including older versions inflated
+   Black Friday 2025's revenue by GHS 18,861,421.70 in the isolated
+   recorded-clock check (GHS 37,039,292.46 minus GHS 18,177,870.76).
+2. **Order clock and late delivery.** The one-hour order correction
+   changed the orders or revenue in 43 of 74 promotion windows.
+   Delivery dates can also move activity into the wrong reporting
+   month if used in place of event timestamps.
+3. **Storefront label change.** Reading legacy labels alone would miss
+   every recorded Black Friday 2025 view and cart add found in the
+   quality check, distorting the engagement Nana sees.
+4. **Missing recorded discounts.** Finance reduced March Fashion
+   revenue by GHS 337,039.56 after the clock and cancellation checks.
+   Preserve legitimate zero discounts and full-price orders. Apply
+   only matching, validated replacements.
+5. **Exact clickstream copies.** Copies inflated the underlying
+   history by 429,495 rows. Their removal affected none of the
+   promotion-window views, cart adds or purchases under the
+   assigned cohort's rules.
+
 ### Reproduce the assigned-cohort checks
 
 To inspect the source layouts on the 2% export, run from the project root.

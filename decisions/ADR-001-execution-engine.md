@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | Accepted for the lab |
 | Date | 2026-12-15 |
 | Decision owner | Analytics engineering lead |
 
@@ -27,8 +27,8 @@ through Finance took 31 min 8 s against a 20-minute target. The
 full-cohort March rerun took 4 min 15 s with default settings against
 a three-minute target. The standalone tuned March rerun took 8 min
 35 s. The earlier tuned run indicated a faster estimate after
-subtracting verification time, and that gain did not repeat. The rebuild's event processing and audit workload is different
-from the raw report query. [Operational timings](../docs/01_runtime_report.md#execution-tuning-and-rebuild-targets)
+subtracting verification time, and that gain did not repeat. The rebuild also processes shopper
+events, publishes audited tables, and applies Finance corrections. [Operational timings](../docs/01_runtime_report.md#execution-tuning-and-rebuild-targets)
 
 ## Alternatives and fallback
 
@@ -46,4 +46,6 @@ shape before committing to its triple-volume headroom. If the
 laptop run fails or breaches the business deadline, rerun at the
 measured 4 CPU / 6 GiB limit while investigating the resource
 bottleneck. Reassess infrastructure after comparing tuned full
-and monthly rebuild timings with their targets.
+and monthly rebuild timings with their targets. Buying capacity too early
+would add cost before we know which work benefits from it. Waiting too
+long would leave the repair deadlines unresolved.

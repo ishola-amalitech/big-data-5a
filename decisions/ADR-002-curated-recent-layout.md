@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | Accepted for the lab |
 | Date | 2026-12-15 |
 | Decision owner | Data platform lead |
 
@@ -39,3 +39,7 @@ of one-time preparation after about 117 equivalent sequential lookups
 holds and excludes storage, ongoing rewrites and audit retention.
 Compare cumulative savings with those costs before publishing a targeted
 rewrite. Keep the pre-rewrite snapshot available for audit and recovery.
+
+If narrow queries become dominant, the existing files can add avoidable
+latency. An unnecessary rewrite would add files and maintenance work
+while slowing the broad query observed here.

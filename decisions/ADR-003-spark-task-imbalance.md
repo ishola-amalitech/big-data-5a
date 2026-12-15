@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | Accepted for the lab |
 | Date | 2026-12-15 |
 | Decision owner | Data platform lead |
 
@@ -55,3 +55,7 @@ calendar. Forcing broadcast of a larger table increases memory pressure.
 Splitting a hot key manually would add recombination logic and a risk
 of double counting. Investigate that option once key-level evidence
 shows a dominant group. [Tuning evidence](../docs/01_runtime_report.md#execution-tuning-and-rebuild-targets)
+
+If the threshold triggers on a transient slowdown, tuning can add complexity
+and make normal runs slower. Reproduce the task pattern under comparable
+conditions before changing the defaults.

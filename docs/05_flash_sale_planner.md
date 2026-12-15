@@ -172,7 +172,9 @@ Central after-discount revenue is GHS 1,260,728 versus GHS 102,295
 ordinarily, with a GHS 1,077,196–2,225,454 sale scenario range. The
 currency and order counts are rounded for display. With a GHS 3,000
 campaign-cost assumption, the projected cost ceiling is about GHS 340
-per extra order. The figures represent a forecast under the example assumptions.
+per extra order (`(1,260,728 − 102,295 − 3,000) ÷ (3,725 − 328)`,
+using the displayed estimates). The figures represent a forecast under
+the example assumptions.
 
 The replay forecasts each flash sale from July through September 2026 using
 data dated before the sale, then compares with actual outcomes in the pinned
@@ -188,3 +190,10 @@ replay cutoff. The regression uses category, start hour, and weekend status.
 The experiment assesses point forecast error in orders and GHS. The
 dashboard keeps the comparable campaigns visible so Nana can inspect the
 evidence directly.
+
+The submission review reran both saved exports through the planner.
+Both plans rendered, changing the advertised discount repriced the
+revenue while holding the modeled order count, and entering campaign
+and variable costs showed the break-even result. Both exports matched
+the independently checked March Fashion order counts and revenue.
+The full-history replay reproduced the nine-campaign results above.

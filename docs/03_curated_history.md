@@ -248,3 +248,42 @@ recorded discounts. Black Friday's comparison was unavailable due to
 the overlapping appliance sale. A development retry committed
 snapshot `7221828912633027874`. The independent check read both that
 snapshot and `8697844873730170223` and found all 74 rows identical.
+
+## Corrected promotion results for the budget review
+
+On 2026-12-15, the final review read full `cohort_1` promotion
+snapshot `2128188875173311230`, confirmed as main. The prior-week
+candidate uses the same category and local hours. Each valid
+comparison is weighted once per calendar promotion. Each revenue
+total uses quantity × unit price minus discounts, excludes
+cancelled lines, and includes eligible pending and returned lines.
+
+| Prior-week comparison | Calendar promotions | Higher revenue | Equal revenue | Lower revenue |
+| --- | ---: | ---: | ---: | ---: |
+| Available | 71 | 71 | 0 | 0 |
+| Outside available history | 1 | — | — | — |
+| Overlapping promotion | 2 | — | — | — |
+| Total | 74 | | | |
+
+| Campaign | Sale orders | Prior-week orders | Sale revenue (GHS) | Prior-week revenue (GHS) | Difference (GHS) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| March Fashion `FS2603A` | 2,753 | 237 | 2,394,819.13 | 111,616.26 | 2,283,202.87 |
+| Black Friday 2024 | 7,193 | 2,781 | 14,627,916.84 | 5,875,104.13 | 8,752,812.71 |
+| Black Friday 2025 | 9,458 | — | 18,389,318.40 | — | — |
+
+The March Fashion difference is `2,394,819.13 − 111,616.26` in GHS.
+The Finance decrease was `2,731,858.69 − 2,394,819.13 = 337,039.56`
+in GHS, or 12.34% of the pre-correction sale revenue.
+These results describe generated history under a one-week comparison.
+Use the [comparison decision](../decisions/ADR-005-promotion-comparison-window.md)
+for the conditions under which this evidence supports budget review.
+
+```sql
+SELECT baseline_status, count(*) AS campaigns,
+       count_if(revenue_ghs_delta > 0) AS above,
+       count_if(revenue_ghs_delta = 0) AS tied,
+       count_if(revenue_ghs_delta < 0) AS below
+FROM lake.curated.promotion_performance VERSION AS OF 2128188875173311230
+GROUP BY baseline_status
+ORDER BY baseline_status;
+```

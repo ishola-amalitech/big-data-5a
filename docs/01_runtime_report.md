@@ -443,3 +443,38 @@ GHS 2,731,858.69 before and GHS 2,394,819.13 after the Finance
 corrections for `FS2603A`. The request-audit snapshot returned 1,889
 distinct requests (1,884 applied and five unmatched). Maintenance
 mutations were confined to the rehearsal.
+
+## Fresh-volume submission check
+
+The 2026-12-15 check created an isolated Compose project with empty
+data and catalog volumes. It used the installed lab image and seeded
+the new runtime volume with the installed Iceberg 1.11.0 jar after
+matching its SHA-256 digest. The generator used `cohort_1` at 0.02.
+This checked the documented pipeline entry points on a fresh catalog.
+The full-cohort performance measurements remain in the earlier sections.
+
+The fresh build verified 2,156,831 shopper events, 101,727 order lines,
+and 74 promotion rows. Both evolution jobs verified the earlier table
+snapshots and files. Finance applied 28 updates across 101,727 lines.
+Application `local-1797348496654` then reran March and matched all
+99,302 events, 4,520 order lines, and affected promotion measures
+against the freshly built history. It kept 24 event files and 23
+order files outside March and emitted this verified snapshot set.
+
+| Curated output | Fresh March completion snapshot |
+| --- | ---: |
+| Shopper events | `4886249302457404449` |
+| Order lines | `1915947316724183601` |
+| Promotion performance | `1707949131478225434` |
+
+The full-scale cohort figures used in [Nana's memo](07_nana_decision_memo.md)
+were cross-checked separately against the
+[verified promotion snapshot](03_curated_history.md#corrected-promotion-results-for-the-budget-review).
+
+The maintenance inspector matched all three completion snapshot IDs.
+On the fresh catalog, application `local-1797348696276` compacted
+a disposable 80-row fixture from eight data files to one
+(3,648 bytes to 579) and verified exact row equality. The planner
+export from order snapshot `1915947316724183601` reproduced the saved
+0.02-scale forecast replay across all nine campaigns.
+[Planner replay method](05_flash_sale_planner.md#verification-and-limits)
