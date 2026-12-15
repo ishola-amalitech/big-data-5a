@@ -10,10 +10,10 @@ from pyspark.sql.functions.partitioning import months
 def history_namespace(value: str) -> str:
     """Allow the live history locations and explicitly named benchmark copies."""
     if value in ("development", "curated") or re.fullmatch(
-        r"benchmark_curated(?:_[a-z0-9_]+)?", value
+        r"benchmark_curated(?:_[a-z0-9_]+)?|recovery_[a-z0-9_]+", value
     ):
         return value
-    raise ArgumentTypeError("use development, curated, or benchmark_curated_<name>")
+    raise ArgumentTypeError("use development, curated, benchmark_curated_<name>, or recovery_<name>")
 
 
 def live_files(spark: SparkSession, table: str) -> dict[str, tuple[int, int, int]]:

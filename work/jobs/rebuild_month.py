@@ -6,6 +6,8 @@ snapshots. All output belongs to the existing Iceberg tables.
 """
 
 import argparse
+import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import perf_counter
@@ -308,7 +310,15 @@ def main() -> None:
         start, end = parse_month(args.month)
     except ValueError as error:
         parser.error(str(error))
-    if namespace != "development" and root.resolve() != Path("/home/jovyan/data/history"):
+    if namespace.startswith("recovery_"):
+        # A drill can use the immutable development export or its isolated
+        # fixture for a changed delivery. Only scratch tables are writable.
+        source = root.resolve()
+        if source != Path("/home/jovyan/data/cohort_1-dev-002") and not source.is_relative_to(
+            Path("/home/jovyan/lake/recovery-fixtures") / namespace
+        ):
+            parser.error("a recovery namespace requires the development export or its own fixture")
+    elif namespace != "development" and root.resolve() != Path("/home/jovyan/data/history"):
         parser.error("this namespace requires the full export at /home/jovyan/data/history")
     spark = (
         SparkSession.builder.appName("lab5a-rebuild-month")
@@ -325,8 +335,13 @@ def main() -> None:
         ):
             print(f"MONTH_SETTING {setting}={spark.conf.get(setting, default)}", flush=True)
         prefix = f"lake.{namespace}"
-        for name in ("shopper_events", "order_lines", "promotion_performance"):
-            read_current_snapshot(spark, f"{prefix}.{name}")
+        names = ("shopper_events", "order_lines", "promotion_performance")
+        before = {name: read_current_snapshot(spark, f"{prefix}.{name}")[0] for name in names}
+        context = {
+            "namespace": namespace, "month": args.month, "cohort": os.environ.get("COHORT"),
+            "export": str(root), "application": spark.sparkContext.applicationId,
+        }
+        print("MONTH_STARTED " + json.dumps({**context, "snapshots": before}), flush=True)
         # Fail before writing any table if either history table contains files
         # that cannot be isolated by the requested month.
         outside_files(spark, f"{prefix}.shopper_events", "event_ts", start, end)
@@ -355,6 +370,9 @@ def main() -> None:
         started = perf_counter()
         refresh_promotions(spark, root, namespace, start, end, args.verify_against_current)
         print(f"MONTH_PHASE refresh_promotions {perf_counter() - started:.3f}", flush=True)
+        # Emit a completion record only after every phase and its checks pass.
+        after = {name: read_current_snapshot(spark, f"{prefix}.{name}")[0] for name in names}
+        print("MONTH_COMPLETED " + json.dumps({**context, "snapshots": after}), flush=True)
     finally:
         spark.stop()
 

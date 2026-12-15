@@ -19,10 +19,16 @@
 | [Iceberg evolution and Finance corrections](docs/04_iceberg_evolution.md) | Schema and partition changes, Finance replacements, and two full-cohort March reruns verified. Both reruns exceeded the three-minute target. |
 | [Flash Sale Planner](docs/05_flash_sale_planner.md) | Improvement for comparing flash-sale slots, sales forecasts, stock checks, and break-even scenarios. |
 | [Promotion workload benchmark](docs/06_benchmark_workload.md) | Spark and DuckDB reconciled at current and triple volume. |
-| [Execution engine ADR](decisions/ADR-001-execution-engine.md) | Proposed single-machine reporting decision. |
-| [Curated layout ADR](decisions/ADR-002-curated-recent-layout.md) | Proposed decision on rewriting existing files in the last 90 days. |
-| [Spark tuning ADR](decisions/ADR-003-spark-task-imbalance.md) | Proposed process for investigating uneven tasks and evaluating tuning. |
-| Nana's memo and recovery evidence | Upcoming milestones. |
+| [Execution engine ADR](decisions/ADR-001-execution-engine.md) | Use one-machine reporting at tested volumes and reassess if it fails the deadline. |
+| [Curated layout ADR](decisions/ADR-002-curated-recent-layout.md) | Keep existing files and partition new writes by day and category. |
+| [Spark tuning ADR](decisions/ADR-003-spark-task-imbalance.md) | Use task and stage evidence before promoting tuning changes. |
+| [Reconciliation ADR](decisions/ADR-004-reconcile-events-orders-and-finance.md) | Reconcile event copies, order versions, and Finance requests before publication. |
+| [Promotion comparison ADR](decisions/ADR-005-promotion-comparison-window.md) | Use provisional prior-week comparisons with explicit eligibility and limits. |
+| [Recovery runbook](runbooks/recovery.md) | Completion checks, scoped repair, rollback, and verified disposable maintenance commands. |
+| [Interrupted-write rehearsal](postmortems/01-interrupted-iceberg-write.md) | Stopped writer, snapshot visibility, and orphan cleanup verified. |
+| [Schema-change rehearsal](postmortems/02-unsupported-clickstream-schema.md) | Unsupported change rejected before publication and the March retry verified. |
+| [Nana’s decision memo](docs/07_nana_decision_memo.md) | Budget and computing recommendation based on the verified promotion figures. |
+| Instructor-led incident drills and shared course templates | Instructor-led drills pending. The repository contains the completed rehearsals. The shared templates were unavailable locally. |
 
 ## Local setup
 
@@ -63,3 +69,18 @@ In VS Code, select the project's `.venv` with **Python: Select Interpreter**
 if the workspace already has another interpreter selected. Run Spark jobs
 and lab benchmarks in the Docker containers to use the pinned resources
 and shared data volumes.
+
+### Run the pipeline
+
+Follow the [generator and service setup](provided_resources/README.md)
+from the repository root. Build the events, order lines, and promotion
+report in that order. Apply the schema and partition changes and then
+the Finance replacements. The full commands, input paths, and expected
+checks are in the [build procedure](docs/03_curated_history.md#full-cohort-rebuild)
+and [evolution procedure](docs/04_iceberg_evolution.md).
+
+For a monthly repair, use the command and completion checks in the
+[recovery runbook](runbooks/recovery.md#retry-one-month). The same
+runbook includes disposable maintenance and rehearsal commands. Use
+the [planner instructions](docs/05_flash_sale_planner.md#run-the-app)
+to publish its aggregate export and launch it locally.

@@ -412,3 +412,34 @@ BENCHMARK_CURATED_NAMESPACE=benchmark_curated_repeat \
 docker compose run -T --no-deps --rm --entrypoint spark-submit spark \
   /home/jovyan/work/jobs/verify_curated_benchmark.py --namespace benchmark_curated_repeat
 ```
+
+## Iceberg maintenance rehearsal
+
+The run on 2026-12-15 used the shared 4 CPU / 6 GiB Spark service,
+with each operation executed serially. It used the disposable
+`lake.recovery_m6a.orders_fixture` table with 80 synthetic order
+lines. Elapsed times below cover each maintenance action and its
+checks inside the application. They exclude Spark startup and
+apply only to the fixture.
+
+| Operation | Measured result | Elapsed (s) | Spark application |
+| --- | --- | ---: | --- |
+| Rollback | Main restored to corrected snapshot `1254745247761797187` | 7.966 | `local-1797346832917` |
+| Compaction | 8 active files to 1, 6,282 bytes to 924, exact 80-row match | 13.850 | `local-1797346887504` |
+| Snapshot expiry | 4 snapshots to 3, 8 expired-version data files removed, both Finance tags retained | 36.618 | `local-1797346915698` |
+| Interrupted-write orphan cleanup | 1 reviewed data file removed, repeat preview returned zero | 29.583 | `local-1797346787700` |
+
+Active file bytes cover the current snapshot's data files. The 5,358-byte
+drop after compaction does not include older files still needed by the
+Finance tags. Expiry removed the versions and files that were eligible
+under the test's explicit snapshot selection. The synthetic before and
+after totals remained GHS 100 and GHS 80. The
+[recovery runbook](../runbooks/recovery.md) describes scope and when to
+preserve a version. The [interrupted-write post-mortem](../postmortems/01-interrupted-iceberg-write.md)
+records the evidence from the stopped writer.
+
+A read-only check on the full `cohort_1` catalog still found
+GHS 2,731,858.69 before and GHS 2,394,819.13 after the Finance
+corrections for `FS2603A`. The request-audit snapshot returned 1,889
+distinct requests (1,884 applied and five unmatched). Maintenance
+mutations were confined to the rehearsal.
