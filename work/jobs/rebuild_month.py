@@ -8,6 +8,7 @@ snapshots. All output belongs to the existing Iceberg tables.
 import argparse
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from time import perf_counter
 
 from pyspark import StorageLevel
 from pyspark.sql import Column, DataFrame, SparkSession, functions as F
@@ -21,7 +22,7 @@ from build_order_lines import (
 )
 from build_promotion_report import HISTORY_END, HISTORY_START, calculate_report, plan_windows
 from build_shopper_events import check_reconciliation, prepare_events, select_curated_events
-from iceberg_tables import read_current_snapshot
+from iceberg_tables import history_namespace, read_current_snapshot
 from parquet_source import inventory_parquet, read_parquet
 from profile_order_line_versions import LINE_KEY, classify_versions
 from read_clickstream import SOURCE_SCHEMAS
@@ -198,8 +199,12 @@ def replace_month(
         raise RuntimeError(f"{table} files outside the month changed")
     if after.where(predicate).count() != count:
         raise RuntimeError(f"{table} committed month count did not match")
-    if verify_against_current and not equal_rows(before.where(predicate), after.where(predicate)):
-        raise RuntimeError(f"{table} month differs from reference snapshot {snapshot}")
+    if verify_against_current:
+        started = perf_counter()
+        matches = equal_rows(before.where(predicate), after.where(predicate))
+        print(f"MONTH_REFERENCE {table} {perf_counter() - started:.3f}")
+        if not matches:
+            raise RuntimeError(f"{table} month differs from reference snapshot {snapshot}")
     print(
         f"{table}: {snapshot} -> {after_id}, {count} month rows, "
         f"{len(guard)} unchanged files outside the month"
@@ -279,19 +284,21 @@ def refresh_promotions(
     ):
         raise RuntimeError("Scoped promotion refresh failed snapshot verification")
     if verify_against_current:
+        started = perf_counter()
         metrics = [name for name in before.columns if not name.endswith("_snapshot_id")]
         unchanged = equal_rows(
             before.where(target).select(*metrics), after.where(target).select(*metrics)
         )
         if not unchanged:
             raise RuntimeError("Rebuilt promotion measures differ from the full-build reference")
+        print(f"MONTH_REFERENCE {table} {perf_counter() - started:.3f}")
     print(f"{table}: {old_id} -> {after_id}, refreshed {', '.join(codes)}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export_dir", type=Path)
-    parser.add_argument("--namespace", required=True, choices=("development", "curated"))
+    parser.add_argument("--namespace", required=True, type=history_namespace)
     parser.add_argument("--month", required=True, metavar="YYYY-MM")
     parser.add_argument("--verify-against-current", action="store_true")
     args = parser.parse_args()
@@ -301,8 +308,8 @@ def main() -> None:
         start, end = parse_month(args.month)
     except ValueError as error:
         parser.error(str(error))
-    if namespace == "curated" and root.resolve() != Path("/home/jovyan/data/history"):
-        parser.error("the curated namespace requires the full export at /home/jovyan/data/history")
+    if namespace != "development" and root.resolve() != Path("/home/jovyan/data/history"):
+        parser.error("this namespace requires the full export at /home/jovyan/data/history")
     spark = (
         SparkSession.builder.appName("lab5a-rebuild-month")
         .config("spark.sql.session.timeZone", "UTC").getOrCreate()
@@ -310,6 +317,13 @@ def main() -> None:
     try:
         spark.sparkContext.setLogLevel("WARN")
         print(f"Spark application: {spark.sparkContext.applicationId}")
+        for setting, default in (
+            ("spark.lab5a.event_grouping", "payload_then_id"),
+            ("spark.sql.shuffle.partitions", "200"),
+            ("spark.sql.adaptive.enabled", "true"),
+            ("spark.sql.files.maxPartitionBytes", "128MB"),
+        ):
+            print(f"MONTH_SETTING {setting}={spark.conf.get(setting, default)}", flush=True)
         prefix = f"lake.{namespace}"
         for name in ("shopper_events", "order_lines", "promotion_performance"):
             read_current_snapshot(spark, f"{prefix}.{name}")
@@ -318,19 +332,29 @@ def main() -> None:
         outside_files(spark, f"{prefix}.shopper_events", "event_ts", start, end)
         outside_files(spark, f"{prefix}.order_lines", "order_ts", start, end)
         products, _ = read_products(spark, root / "reference/products.parquet")
+        started = perf_counter()
         events = rebuild_events(spark, root, products, start, end)
+        print(f"MONTH_PHASE prepare_events {perf_counter() - started:.3f}", flush=True)
+        started = perf_counter()
         orders = rebuild_orders(spark, root, products, events, start, end)
+        print(f"MONTH_PHASE prepare_orders {perf_counter() - started:.3f}", flush=True)
+        started = perf_counter()
         replace_month(
             spark, f"{prefix}.shopper_events", events.where(during("event_ts", start, end)),
             "event_ts", start, end, args.verify_against_current,
         )
         events.unpersist()
+        print(f"MONTH_PHASE publish_events {perf_counter() - started:.3f}", flush=True)
+        started = perf_counter()
         replace_month(
             spark, f"{prefix}.order_lines", orders, "order_ts", start, end,
             args.verify_against_current,
         )
         orders.unpersist()
+        print(f"MONTH_PHASE publish_orders {perf_counter() - started:.3f}", flush=True)
+        started = perf_counter()
         refresh_promotions(spark, root, namespace, start, end, args.verify_against_current)
+        print(f"MONTH_PHASE refresh_promotions {perf_counter() - started:.3f}", flush=True)
     finally:
         spark.stop()
 

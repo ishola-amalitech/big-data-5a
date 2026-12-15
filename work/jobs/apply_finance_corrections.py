@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from pyspark.sql import DataFrame, SparkSession, functions as F
 
 from build_promotion_report import publish_report
-from iceberg_tables import read_current_snapshot, write_monthly_table
+from iceberg_tables import history_namespace, read_current_snapshot, write_monthly_table
 from profile_order_discounts import match_correction_requests
 from profile_order_line_versions import LINE_KEY
 from read_reference import read_corrections
@@ -167,12 +167,12 @@ def apply_finance(spark: SparkSession, root: Path, namespace: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export_dir", type=Path)
-    parser.add_argument("--namespace", required=True, choices=("development", "curated"))
+    parser.add_argument("--namespace", required=True, type=history_namespace)
     args = parser.parse_args()
     root: Path = args.export_dir
     namespace: str = args.namespace
-    if namespace == "curated" and root.resolve() != Path("/home/jovyan/data/history"):
-        parser.error("the curated namespace requires the full export at /home/jovyan/data/history")
+    if namespace != "development" and root.resolve() != Path("/home/jovyan/data/history"):
+        parser.error("this namespace requires the full export at /home/jovyan/data/history")
     spark = (
         SparkSession.builder.appName("lab5a-apply-finance-corrections")
         .config("spark.sql.session.timeZone", "UTC").getOrCreate()

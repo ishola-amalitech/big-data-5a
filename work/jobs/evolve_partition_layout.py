@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from pyspark.sql import DataFrame, SparkSession, functions as F
 
-from iceberg_tables import live_files, read_current_snapshot, write_monthly_table
+from iceberg_tables import history_namespace, live_files, read_current_snapshot, write_monthly_table
 
 
 HISTORY_TABLES = {"shopper_events": "event_ts", "order_lines": "order_ts"}
@@ -138,7 +138,7 @@ def verify_mixed_layout(spark: SparkSession) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--namespace", required=True, choices=("development", "curated"))
+    parser.add_argument("--namespace", required=True, type=history_namespace)
     parser.add_argument("--verify-mixed-layout", action="store_true")
     args = parser.parse_args()
     namespace: str = args.namespace

@@ -10,7 +10,7 @@ import argparse
 from pyspark.sql import SparkSession, functions as F
 from pyspark.sql.types import StringType
 
-from iceberg_tables import live_files, read_current_snapshot
+from iceberg_tables import history_namespace, live_files, read_current_snapshot
 
 
 def add_correction_reason(spark: SparkSession, namespace: str) -> None:
@@ -68,7 +68,7 @@ def add_correction_reason(spark: SparkSession, namespace: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--namespace", required=True, choices=("development", "curated"))
+    parser.add_argument("--namespace", required=True, type=history_namespace)
     args = parser.parse_args()
     namespace: str = args.namespace
     spark = SparkSession.builder.appName("lab5a-evolve-order-schema").getOrCreate()

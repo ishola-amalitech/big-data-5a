@@ -12,6 +12,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "duckdb==1.5.4",
     "pyarrow-stubs",
     "pyright",
 ]

@@ -11,8 +11,8 @@ from pathlib import Path
 from pyspark import StorageLevel
 from pyspark.sql import Column, DataFrame, SparkSession, functions as F
 
-from iceberg_tables import write_monthly_table
-from parquet_source import inventory_parquet
+from iceberg_tables import history_namespace, write_monthly_table
+from parquet_source import inventory_parquet, read_parquet
 from profile_clickstream_duplicates import (
     classify_payloads,
     group_raw_events,
@@ -26,6 +26,8 @@ def prepare_events(
     spark: SparkSession, files: dict[str, list[Path]], predicate: Column | None = None
 ) -> DataFrame:
     """Translate the two layouts to common columns after grouping exact payloads."""
+    if spark.conf.get("spark.lab5a.event_grouping", "payload_then_id") == "single_id":
+        return group_events_by_id(spark, files, predicate)
     layouts: list[DataFrame] = []
     for era, paths in files.items():
         if not paths:
@@ -62,6 +64,63 @@ def prepare_events(
     # Classify across both eras so conflicting records for an ID are never
     # collapsed just because their normalized fields appear the same.
     return classify_payloads(combined)
+
+
+def group_events_by_id(
+    spark: SparkSession, files: dict[str, list[Path]], predicate: Column | None
+) -> DataFrame:
+    """Compare complete payloads with one grouping on the stable event key."""
+    layouts: list[DataFrame] = []
+    for era, paths in files.items():
+        if not paths:
+            continue
+        raw = read_parquet(spark, SOURCE_SCHEMAS[era], paths)
+        if predicate is not None:
+            raw = raw.where(predicate)
+        if era == "legacy":
+            raw = raw.withColumns({
+                "price_pesewas": F.lit(None).cast("bigint"),
+                "app_version": F.lit(None).cast("string"),
+            })
+        else:
+            raw = raw.withColumn("price_ghs", F.lit(None).cast("double"))
+        layouts.append(raw.withColumns({
+            "era": F.lit(era),
+            "event_local": F.col("event_ts").cast("timestamp_ntz"),
+            "source_file": F.substring_index(F.input_file_name(), "/clickstream/", -1),
+        }).drop("event_ts"))
+
+    combined = layouts[0]
+    for layout in layouts[1:]:
+        combined = combined.unionByName(layout)
+    # Minimum and maximum of the whole payload are equal exactly when
+    # all records agree. Keep era in the comparison and source path out.
+    # This saves the subsequent repartition by event ID on valid data.
+    payload = F.struct(*(name for name in combined.columns if name not in ("event_id", "source_file")))
+    grouped = combined.groupBy("event_id").agg(
+        F.min(payload).alias("lower"),
+        F.max(payload).alias("upper"),
+        F.count("*").alias("raw_rows"),
+        F.min("source_file").alias("first_source_file"),
+    )
+    has_id = F.col("event_id").isNotNull() & (F.trim("event_id") != "")
+    exact = F.col("lower").eqNullSafe(F.col("upper"))
+    return grouped.select(
+        "event_id", "lower.*", "raw_rows", "first_source_file",
+        F.when(has_id & exact, 1).otherwise(0).alias("retained_rows"),
+        F.when(has_id & exact, F.col("raw_rows") - 1).otherwise(0).alias("extra_copies"),
+        F.when(has_id & ~exact, F.col("raw_rows")).otherwise(0).alias("conflict_rows"),
+        F.when(~has_id, F.col("raw_rows")).otherwise(0).alias("missing_id_rows"),
+    ).withColumns({
+        "event_month": F.date_format("event_local", "yyyy-MM"),
+        "event_type_raw": F.col("event_type"),
+        "event_type": normalized_event_type(),
+        "price_cedis": F.when(
+            F.col("era") == "legacy", F.col("price_ghs").try_cast("decimal(20,2)")
+        ).otherwise(
+            (F.col("price_pesewas").cast("decimal(19,0)") / 100).cast("decimal(20,2)")
+        ),
+    })
 
 
 def check_reconciliation(
@@ -149,7 +208,7 @@ def write_events(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export_dir", type=Path)
-    parser.add_argument("--namespace", required=True, choices=("development", "curated"))
+    parser.add_argument("--namespace", required=True, type=history_namespace)
     args = parser.parse_args()
     root: Path = args.export_dir
     namespace: str = args.namespace
@@ -157,8 +216,8 @@ def main() -> None:
     if not sum(expected_rows.values()):
         parser.error(f"the clickstream export at {root} contains no events")
     # Make accidental replacement of the full table with the lab sample harder.
-    if namespace == "curated" and root.resolve() != Path("/home/jovyan/data/history"):
-        parser.error("the curated namespace requires the full export at /home/jovyan/data/history")
+    if namespace != "development" and root.resolve() != Path("/home/jovyan/data/history"):
+        parser.error("this namespace requires the full export at /home/jovyan/data/history")
     spark = (
         SparkSession.builder.appName("lab5a-build-shopper-events")
         .config("spark.sql.session.timeZone", "UTC").getOrCreate()
