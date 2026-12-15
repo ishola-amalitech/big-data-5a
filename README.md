@@ -13,9 +13,9 @@
 
 | Deliverable | Status |
 | --- | --- |
-| [Runtime report](docs/01_runtime_report.md) | Pandas baseline measured for `cohort_1`. Spark comparison, tuning, and rebuild timings are pending. |
-| [Data findings](docs/02_data_findings.md) | Assigned-cohort development and full-export diagnoses verified. Full curated reconciliation is pending. |
-| [Curated history](docs/03_curated_history.md) | Development shopper-events and order-lines tables verified. Promotion reporting and the full build are pending. |
+| [Runtime report](docs/01_runtime_report.md) | Pandas baseline measured for `cohort_1`. Spark comparison and tuning are pending. |
+| [Data findings](docs/02_data_findings.md) | Development and full-export diagnoses verified for `cohort_1`. |
+| [Curated history](docs/03_curated_history.md) | Three Iceberg tables verified on development and full exports. The first full rebuild took 29 min 53 s. The prior-week baseline is provisional. |
 | ADRs, Nana's memo, improvement and recovery evidence | Upcoming milestones. |
 
 ## Local setup

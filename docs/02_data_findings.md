@@ -16,8 +16,8 @@ at scale 0.02 and the full export at scale 1.0.
 
 Spark reads using the declared schema once a layout is recognized. An
 unsupported layout stops the reader with details of the mismatch. The
-future curated build will convert the two price units to exact decimal
-cedis and preserve the original values for audit.
+[curated build](03_curated_history.md#shopper-events) converts the two
+price units to exact decimal cedis and preserves the original values for audit.
 
 On `cohort_1-dev-002`, both Spark readers matched the raw row counts
 from the Parquet footers.

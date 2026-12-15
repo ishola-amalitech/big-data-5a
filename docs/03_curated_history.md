@@ -100,18 +100,151 @@ An independent SQL read of the same snapshot
 verified that 223 free-gift lines, 5,557 cancelled lines, and 3,209
 returned lines were preserved.
 
-## Promotion comparison design
+## Promotion performance
+
+Build the report after shopper events and order lines. The
+[report job](../work/jobs/build_promotion_report.py) reads the promotion
+calendar and pins both curated input snapshots. It saves one row per
+promotion with those input snapshot IDs.
+
+```bash
+docker compose exec -T spark spark-submit \
+  /home/jovyan/work/jobs/build_promotion_report.py \
+  /home/jovyan/data/cohort_1-dev-002 --namespace development
+```
+
+Both windows use Ghana local time with an inclusive start and exclusive
+end. Category promotions count activity for that category. Storewide
+promotions include all categories. Count view, cart-add, and
+purchase events from the shopper table. Count distinct order IDs and
+sum eligible order-line revenue from the order table. Revenue per line
+is quantity × unit price − recorded discount. The first report uses
+Adwoa's rule of excluding cancelled lines and including pending,
+delivered, and returned lines. Finance adjustments come in Milestone 4.
 
 **Working baseline\*** · Compare a Wednesday Fashion sale from 21:00
 to 23:00 with Fashion performance during those same hours on the
 previous Wednesday, provided no scheduled promotion overlaps that
-window. If it overlaps a promotion, treat this comparison as unavailable.
+window. The report applies the same prior-week rule to every promotion.
+It marks a comparison unavailable when it falls outside the history,
+overlaps a scheduled sale, or intersects the storefront cutover
+weekend on 2025-07-12 and 2025-07-13.
 
 \* **Provisional, pending investigation.** A single Wednesday can be
 unusually busy or quiet even without a promotion. We will investigate a
 more statistically robust baseline later, including whether several
 comparable ordinary Wednesdays give a more stable estimate.
 
-Compare the results at their natural level. An order counts once per
-window even when it contains several eligible lines. Revenue is summed
-across the eligible lines as quantity × unit price − discount.
+For each measure, the difference is promotion value minus baseline
+value. Percentage lift is 100 × difference ÷ baseline value. A valid
+window with no matching activity has a zero value. An unavailable
+baseline leaves its measures and lift null. With a zero baseline value,
+the difference remains available and percentage lift is null.
+
+### Development verification
+
+The 2% `cohort_1` report used shopper-events snapshot
+`3290218636762120731` and order-lines snapshot `4453205700751049957`.
+Spark application `local-1797319071420` verified all 74 published
+rows in snapshot `8697844873730170223`. Seventy-one promotions had
+available baselines, one was outside the history, and two overlapped
+other scheduled promotions.
+
+Independent Spark SQL checks in application `local-1797319199356`
+matched all five measures for Black Friday 2025 and the March Fashion
+sale, including the Fashion baseline. The checks also covered category
+matching, start and end boundaries, overlap, data coverage, and zero
+baselines.
+
+| Promotion and window | Views | Cart adds | Purchases | Orders | Revenue (GHS) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Black Friday 2025, sale | 5,817 | 806 | 376 | 188 | 294,696.38 |
+| March Fashion `FS2603A`, sale | 1,570 | 194 | 80 | 44 | 22,617.80 |
+| March Fashion `FS2603A`, prior week | 96 | 11 | 9 | 8 | 2,164.89 |
+
+The Black Friday 2025 comparison overlaps `FS2511C` and has no lift
+value. March Fashion revenue is GHS 20,452.91 above the provisional
+comparison, or 944.7552% (100 × 20,452.91 ÷ 2,164.89).
+
+For example, reproduce the sale's order count and revenue directly
+from the development order-lines snapshot.
+
+```sql
+SELECT COUNT(DISTINCT order_id) AS orders,
+       SUM(quantity * unit_price_ghs - discount_ghs) AS revenue_ghs
+FROM lake.development.order_lines VERSION AS OF 4453205700751049957
+WHERE order_ts >= TIMESTAMP '2026-03-17 18:00:00Z'
+  AND order_ts < TIMESTAMP '2026-03-17 20:00:00Z'
+  AND category = 'Fashion'
+  AND status <> 'cancelled';
+```
+
+## Full cohort rebuild
+
+With Spark running and the full `cohort_1` export already generated,
+run the jobs in order. They publish to `lake.curated` and keep each
+table's previous Iceberg snapshots on a retry. If a job stops, check its
+exit status and any printed snapshot ID. After resolving the error,
+resume with that job if its upstream snapshots already passed their
+checks for the same export.
+
+```bash
+(
+  set -e
+  for job in shopper_events order_lines promotion_report; do
+    docker compose exec -T spark spark-submit \
+      "/home/jovyan/work/jobs/build_$job.py" \
+      /home/jovyan/data/history --namespace curated
+  done
+)
+```
+
+### First full-cohort run
+
+The run used the existing 1.0-scale `cohort_1` export, Spark 4.1.2,
+and Iceberg 1.11.0 in the lab container with 4 CPUs, 6 GiB of memory,
+and no swap. Elapsed time starts with the generated files already in
+place.
+
+The shopper-events job reconciled 107,923,388 raw rows to 107,493,893
+retained events and 429,495 exact extra copies across 27 layout and
+event-month groups. No rows needed review. Spark application
+`local-1797319225800` verified snapshot `938469440363607621` in
+1,538 wall-clock seconds (25 min 38 s).
+
+The event log recorded 28.47 GB of shuffle reads and 4.90 GB of disk
+spill across successful tasks. Stage 16 took 558.9 s across 200 tasks.
+Stage 9 had a 0.526 s median task and a 46.717 s longest task, with
+2.86 GB spilled to disk in that stage. These timings identify places
+to inspect during tuning.
+
+The order-line job reconciled 5,310,290 raw rows to 5,089,479 latest
+lines and 220,811 superseded versions across 24 months. It shifted
+1,274,179 app timestamps back an hour, including 1,100 lines whose
+corrected month changed. Spark application `local-1797320760921`
+verified order-lines snapshot `8570425457149446590` in 192 seconds.
+
+Spark application `local-1797320953648` used those two inputs and
+verified all 74 promotions in `lake.curated.promotion_performance`
+snapshot `3872886016782287889` in 63 seconds. The full rebuild took
+1,793 seconds (29 min 53 s), exceeding the 20-minute target by
+9 min 53 s. The Spark container high-water mark reached 6.00 GiB,
+including file cache, with zero out-of-memory kills. The order and
+promotion applications recorded 1.55 GB and 5.07 MB of shuffle reads,
+respectively, with zero disk spill in both.
+
+Independent SQL in Spark application `local-1797321107592` matched the
+full report against the pinned event and order-line snapshots.
+
+| Promotion and window | Views | Cart adds | Purchases | Orders | Revenue (GHS) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Black Friday 2025, sale | 285,751 | 39,024 | 18,216 | 9,458 | 18,389,318.40 |
+| March Fashion `FS2603A`, sale | 77,558 | 10,570 | 5,129 | 2,753 | 2,731,858.69 |
+| March Fashion `FS2603A`, prior week | 4,903 | 673 | 304 | 237 | 111,616.26 |
+
+The March Fashion sale was GHS 2,620,242.43 above the provisional
+comparison, or 2,347.5454% (100 × 2,620,242.43 ÷ 111,616.26), using the
+recorded discounts. Black Friday's comparison was unavailable due to
+the overlapping appliance sale. A development retry committed
+snapshot `7221828912633027874`. The independent check read both that
+snapshot and `8697844873730170223` and found all 74 rows identical.
