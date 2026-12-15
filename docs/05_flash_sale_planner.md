@@ -88,12 +88,14 @@ scenarios.
 
 ## Run the app
 
-Use the [lab setup](../README.md#local-setup) to start Spark and build
-the curated history. Run the [Finance step](04_iceberg_evolution.md#apply-finance-replacements)
-to include applied corrections. From the project root, run the export and
-launch the planner.
+Use the [lab setup](../README.md#local-setup) to start Spark and build the
+curated history. Complete the [Finance step](04_iceberg_evolution.md#apply-finance-replacements)
+and keep its before and after snapshots. Run the two exports once before
+the review and again when you want to show a newer version of the warehouse.
 
 ```bash
+docker compose exec -T spark spark-submit \
+  /home/jovyan/work/jobs/export_review_data.py
 docker compose exec -T spark spark-submit \
   /home/jovyan/work/jobs/export_planner_history.py \
   /home/jovyan/data/history --namespace curated \
@@ -103,11 +105,39 @@ uv run --locked streamlit run work/planner/app.py \
   --server.address 127.0.0.1 --server.port 8501
 ```
 
-Open [the local planner](http://127.0.0.1:8501). The export defaults to
-`work/data/planner.json` on the host. Set `PLANNER_DATA` to launch against
-a different aggregate export. The local aggregate stays under the ignored
-`work/data/` directory. Streamlit reads that file and requires no Spark
-session at startup.
+Open [the local review dashboard](http://127.0.0.1:8501).
+The Spark jobs read Iceberg and publish aggregate JSON under the ignored
+`work/data/` directory. Streamlit uses DuckDB to run the interactive
+queries locally against those exports and the saved benchmark CSVs.
+The tabs show data from the recorded snapshot IDs. Spark runs when you
+prepare the exports. Benchmark timings and recovery outcomes come from
+the recorded Docker runs.
+
+| Tab | What to show in the review |
+| --- | --- |
+| Curated history | Choose March 2026 to see 4,951,418 events and 233,853 order lines. Change to Latest 90 days and filter by category. |
+| Promotion report | Select `FS2603A` to compare the sale with its prior-week window. Select `BLACKFRI25` to see an unavailable baseline caused by an overlapping promotion. |
+| Schema & Finance | Switch between Before, After, and Side by side for any promotion. For `FS2603A`, revenue fell from GHS 2,731,858.69 to GHS 2,394,819.13. The order count stayed at 2,753 and the after schema shows the nullable `correction_reason` field. |
+| Benchmarks | Switch between current and triple volume and compare Spark with resource-matched or laptop DuckDB. The query checks all 74 promotions. Show the saved timings, the rebuild target misses, and Adwoa’s 90-day experiment. |
+| Recovery | Show the measured maintenance results and both recovery rehearsals. |
+| Flash Sale Planner | Compare two sale slots, then change a discount or cost assumption. |
+| Lab evidence | Show Nana’s recommendation, the Pandas memory tests, raw inventory and reconciliation. |
+
+`REVIEW_DATA` overrides the current and historical review export at
+`work/data/review.json`. The exporter defaults to the audited full-cohort
+snapshot pair in the [Finance evidence](04_iceberg_evolution.md#full-cohort-evidence).
+A fresh warehouse has different snapshot IDs. Pass
+`--before ORDER_SNAPSHOT REPORT_SNAPSHOT --after ORDER_SNAPSHOT REPORT_SNAPSHOT`
+to the export command using the IDs from that run. The before order
+snapshot should predate the schema change.
+
+`PLANNER_DATA` overrides the planner export at `work/data/planner.json`.
+`BENCHMARK_DATA_DIR` overrides the saved reports directory
+`work/data/benchmarks/`. To regenerate all six benchmark CSVs used by
+the tabs, use the [benchmark runner](06_benchmark_workload.md#run-the-comparison)
+for both volumes with run names `lab5a-<profile>-<dataset>`. The profile
+values are `spark`, `duck-matched`, and `duck-laptop`. Use
+`history` and `history-3x-benchmark` for the dataset values.
 
 For development, substitute `/home/jovyan/data/cohort_1-dev-002`,
 `--namespace development`, `--dataset 'cohort_1 · development 0.02'`, and
@@ -119,6 +149,13 @@ uv run --locked python work/planner/backtest.py work/data/planner.json
 ```
 
 ## Verification and limits
+
+The full-cohort review export returned 3,658 day-and-category rows and
+74 promotions. The history sums matched 107,493,893 curated events and
+5,089,479 order lines. Streamlit tests exercised all seven tabs, the
+date and category filters, both Finance versions, an unavailable
+baseline, and all four current- and triple-volume benchmark comparisons.
+Each benchmark comparison matched all 74 promotions.
 
 The 4 CPU / 6 GB Spark lab container ran the export on both assigned
 `cohort_1` scales. Development application `local-1797328664831` at 0.02

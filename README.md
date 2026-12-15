@@ -17,7 +17,7 @@
 | [Data findings](docs/02_data_findings.md) | Development and full-export diagnoses verified for `cohort_1`. |
 | [Curated history](docs/03_curated_history.md) | Three Iceberg tables verified on development and full exports. The first full rebuild took 29 min 53 s. The report compares each promotion with the eligible prior-week window. |
 | [Iceberg evolution and Finance corrections](docs/04_iceberg_evolution.md) | Schema and partition changes, Finance replacements, and two full-cohort March reruns verified. Both reruns exceeded the three-minute target. |
-| [Flash Sale Planner](docs/05_flash_sale_planner.md) | Improvement for comparing flash-sale slots, sales forecasts, stock checks, and break-even scenarios. |
+| [Flash Sale Planner and review dashboard](docs/05_flash_sale_planner.md#run-the-app) | Streamlit demo of curated queries, Finance time travel, benchmark and recovery evidence, and flash-sale planning. |
 | [Promotion workload benchmark](docs/06_benchmark_workload.md) | Spark and DuckDB reconciled at current and triple volume. |
 | [Execution engine ADR](decisions/ADR-001-execution-engine.md) | Use one-machine reporting at tested volumes and reassess if it fails the deadline. |
 | [Curated layout ADR](decisions/ADR-002-curated-recent-layout.md) | Keep existing files and partition new writes by day and category. |
@@ -94,6 +94,17 @@ and [evolution procedure](docs/04_iceberg_evolution.md).
 
 For a monthly repair, use the command and completion checks in the
 [recovery runbook](runbooks/recovery.md#retry-one-month). The same
-runbook includes disposable maintenance and rehearsal commands. Use
-the [planner instructions](docs/05_flash_sale_planner.md#run-the-app)
-to publish its aggregate export and launch it locally.
+runbook includes disposable maintenance and rehearsal commands.
+
+## Run the Streamlit review
+
+If the aggregate exports are already prepared, launch from the project root.
+
+```bash
+uv run --locked streamlit run work/planner/app.py \
+  --server.address 127.0.0.1 --server.port 8501
+```
+
+Open the [local review dashboard](http://127.0.0.1:8501). Follow the
+[demo setup and walkthrough](docs/05_flash_sale_planner.md#run-the-app)
+to refresh the exports or reproduce the benchmark inputs.

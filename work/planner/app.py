@@ -1,12 +1,21 @@
-"""Streamlit view of the aggregate-only Kloud Kart Flash Sale Planner."""
+"""Streamlit review dashboard and Flash Sale Planner for Kloud Kart."""
 
 from datetime import date, timedelta
 import os
 from pathlib import Path
 
+import duckdb
 import streamlit as st
 
 from model import START_HOURS, Forecast, History, economics, forecast, stock_shortlist
+from review import (
+    benchmark_view,
+    evidence_view,
+    finance_view,
+    history_view,
+    promotion_view,
+    recovery_view,
+)
 
 
 DEFAULT_INPUT = Path(__file__).resolve().parents[1] / "data/planner.json"
@@ -163,10 +172,9 @@ def detail(
         st.write(", ".join(day.isoformat() for day in ordinary.days))
 
 
-def main() -> None:
+def planner_view() -> None:
     """Load the pinned aggregate export and render side-by-side scenarios."""
-    st.set_page_config(page_title="Flash Sale Planner · Kloud Kart", layout="wide")
-    st.title("Flash Sale Planner")
+    st.header("Flash Sale Planner")
     st.markdown("Compare two sale plans using ordinary trading days and similar past campaigns.")
     path = Path(os.environ.get("PLANNER_DATA", str(DEFAULT_INPUT)))
     try:
@@ -187,8 +195,7 @@ def main() -> None:
 
     as_of_default = history.end + timedelta(days=2)
     first_friday = as_of_default + timedelta(days=(4 - as_of_default.weekday()) % 7)
-    with st.sidebar:
-        st.header("Planning assumptions")
+    with st.expander("Planning assumptions", expanded=True):
         category = st.selectbox(
             "Category",
             history.categories,
@@ -248,6 +255,31 @@ def main() -> None:
                 )
             else:
                 detail(history, result, fixed_cost, cost_per_order if enter_cost else None)
+
+
+def main() -> None:
+    """Render the selected view so missing inputs stay local to their own tab."""
+    st.set_page_config(page_title="Kloud Kart · Lab Review", layout="wide")
+    st.title("Kloud Kart Lab Review")
+    views = {
+        "Curated history": history_view,
+        "Promotion report": promotion_view,
+        "Schema & Finance": finance_view,
+        "Benchmarks": benchmark_view,
+        "Recovery": recovery_view,
+        "Flash Sale Planner": planner_view,
+        "Lab evidence": evidence_view,
+    }
+    tabs = st.tabs(list(views), key="review_tab", on_change="rerun")
+    for tab, render in zip(tabs, views.values(), strict=True):
+        if tab.open:
+            with tab:
+                try:
+                    render()
+                except FileNotFoundError as error:
+                    st.info(f"Missing demo input: {error.filename}. See the setup commands in the README.")
+                except (duckdb.Error, OSError) as error:
+                    st.error(f"Unable to query this view. Check its exported inputs and refresh. {error}")
 
 
 if __name__ == "__main__":
