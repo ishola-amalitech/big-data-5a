@@ -1,4 +1,4 @@
-# ADR-005: Keep the prior-week promotion comparison provisional
+# ADR-005: Use the eligible prior-week window as the ordinary-day baseline
 
 - **Status:** Accepted
 - **Date:** 2026-12-15
@@ -15,7 +15,7 @@ between otherwise similar dates.
 ## Decision
 
 Use the same Ghana local hours, duration, weekday, and eligible
-category one week earlier as a provisional comparison, excluding
+category one week earlier as the ordinary-day baseline, excluding
 windows outside history, during the storefront cutover, or
 overlapping an eligible promotion. Show the absolute difference
 for a valid zero baseline and leave the percentage blank.
@@ -52,10 +52,10 @@ for a valid zero baseline and leave the percentage blank.
 - **What it costs the client if I am wrong:** A misleading comparison
   can direct spending to promotions that shift demand or reduce
   contribution after expenses.
-- **What would make me revisit this:** Test a multiweek comparison
-  when the recommendation rests on one date or plausible comparison
-  dates change campaign rankings. If the comparison is unavailable,
-  report the observed sale figures and flag the missing basis for lift.
+- **What would make me revisit this:** Revisit the eligibility rules
+  if the promotion calendar or storefront coverage changes. For an
+  ineligible window, publish the sale figures with the reason the
+  comparison is unavailable.
 
 ## What this survives
 

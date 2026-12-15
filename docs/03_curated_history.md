@@ -122,18 +122,13 @@ is quantity × unit price − recorded discount. The first report uses
 Adwoa's rule of excluding cancelled lines and including pending,
 delivered, and returned lines. Finance adjustments come in Milestone 4.
 
-**Working baseline\*** · Compare a Wednesday Fashion sale from 21:00
+**Ordinary-day baseline** · Compare a Wednesday Fashion sale from 21:00
 to 23:00 with Fashion performance during those same hours on the
 previous Wednesday, provided no scheduled promotion overlaps that
 window. The report applies the same prior-week rule to every promotion.
 It marks a comparison unavailable when it falls outside the history,
 overlaps a scheduled sale, or intersects the storefront cutover
 weekend on 2025-07-12 and 2025-07-13.
-
-\* **Provisional, pending investigation.** A single Wednesday can be
-unusually busy or quiet even without a promotion. We will investigate a
-more statistically robust baseline later, including whether several
-comparable ordinary Wednesdays give a more stable estimate.
 
 For each measure, the difference is promotion value minus baseline
 value. Percentage lift is 100 × difference ÷ baseline value. A valid
@@ -163,7 +158,7 @@ baselines.
 | March Fashion `FS2603A`, prior week | 96 | 11 | 9 | 8 | 2,164.89 |
 
 The Black Friday 2025 comparison overlaps `FS2511C` and has no lift
-value. March Fashion revenue is GHS 20,452.91 above the provisional
+value. March Fashion revenue is GHS 20,452.91 above the prior-week
 comparison, or 944.7552% (100 × 20,452.91 ÷ 2,164.89).
 
 For example, reproduce the sale's order count and revenue directly
@@ -242,7 +237,7 @@ full report against the pinned event and order-line snapshots.
 | March Fashion `FS2603A`, sale | 77,558 | 10,570 | 5,129 | 2,753 | 2,731,858.69 |
 | March Fashion `FS2603A`, prior week | 4,903 | 673 | 304 | 237 | 111,616.26 |
 
-The March Fashion sale was GHS 2,620,242.43 above the provisional
+The March Fashion sale was GHS 2,620,242.43 above the prior-week
 comparison, or 2,347.5454% (100 × 2,620,242.43 ÷ 111,616.26), using the
 recorded discounts. Black Friday's comparison was unavailable due to
 the overlapping appliance sale. A development retry committed

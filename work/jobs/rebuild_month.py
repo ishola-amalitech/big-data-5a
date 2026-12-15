@@ -22,7 +22,14 @@ from build_order_lines import (
     select_curated_columns,
     validate_latest_lines,
 )
-from build_promotion_report import HISTORY_END, HISTORY_START, calculate_report, plan_windows
+from build_promotion_report import (
+    BASELINE_METHOD,
+    HISTORY_END,
+    HISTORY_START,
+    calculate_report,
+    plan_windows,
+    promotion_measures,
+)
 from build_shopper_events import check_reconciliation, prepare_events, select_curated_events
 from iceberg_tables import history_namespace, read_current_snapshot
 from parquet_source import inventory_parquet, read_parquet
@@ -252,7 +259,7 @@ def refresh_promotions(
     report = calculate_report(
         selected_details, selected, relevant(events, "event_ts"), relevant(orders, "order_ts")
     ).withColumns({
-        "baseline_method": F.lit("prior_week_provisional"),
+        "baseline_method": F.lit(BASELINE_METHOD),
         "order_status_rule": F.lit("exclude_cancelled"),
         "shopper_events_snapshot_id": F.lit(event_id),
         "order_lines_snapshot_id": F.lit(order_id),
@@ -287,9 +294,8 @@ def refresh_promotions(
         raise RuntimeError("Scoped promotion refresh failed snapshot verification")
     if verify_against_current:
         started = perf_counter()
-        metrics = [name for name in before.columns if not name.endswith("_snapshot_id")]
         unchanged = equal_rows(
-            before.where(target).select(*metrics), after.where(target).select(*metrics)
+            promotion_measures(before.where(target)), promotion_measures(after.where(target))
         )
         if not unchanged:
             raise RuntimeError("Rebuilt promotion measures differ from the full-build reference")

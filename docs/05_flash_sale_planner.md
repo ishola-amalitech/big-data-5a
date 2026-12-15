@@ -19,7 +19,7 @@ refreshed exports plus Finance and warehouse inputs.
 
 The multi-week ordinary forecast is a planning assumption for this tool.
 The [promotion report](03_curated_history.md#promotion-performance) defines
-the lab's historical lift measure and its provisional prior-week comparison.
+the lab's historical lift measure and its prior-week comparison.
 
 ## How it works
 

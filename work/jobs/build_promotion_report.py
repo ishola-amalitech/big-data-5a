@@ -1,7 +1,7 @@
 """Publish promotion and prior-week metrics from pinned cohort Iceberg snapshots.
 
 Read the validated promotion calendar and curated events and order lines.
-Compare each sale with a provisional window exactly one week earlier.
+Compare each sale with an eligible window exactly one week earlier.
 Verify the committed report against the calculated rows before exiting.
 """
 
@@ -23,6 +23,19 @@ CUTOVER_END = "2025-07-14 00:00:00"
 EVENT_METRICS = {"views": "view", "cart_adds": "cart_add", "purchases": "purchase"}
 METRICS = (*EVENT_METRICS, "orders", "revenue_ghs")
 WINDOW_KEY = ("promo_code", "window_kind")
+BASELINE_METHOD = "prior_week"
+
+
+def promotion_measures(report: DataFrame) -> DataFrame:
+    """Project comparable report values across old and new snapshot labels."""
+    # The older label described the status of the same rule. Normalize it
+    # for verification while preserving the archived snapshot and any
+    # genuinely different baseline method.
+    method = F.col("baseline_method")
+    normalized = F.when(method == "prior_week_provisional", BASELINE_METHOD).otherwise(method)
+    return report.withColumn("baseline_method", normalized).select(
+        *[name for name in report.columns if not name.endswith("_snapshot_id")]
+    )
 
 
 def plan_windows(calendar: DataFrame) -> tuple[DataFrame, DataFrame]:
@@ -160,7 +173,7 @@ def publish_report(spark: SparkSession, root: Path, namespace: str) -> int:
     order_id, orders = read_current_snapshot(spark, f"lake.{namespace}.order_lines")
     details, windows = plan_windows(calendar)
     report = calculate_report(details, windows, events, orders).withColumns({
-        "baseline_method": F.lit("prior_week_provisional"),
+        "baseline_method": F.lit(BASELINE_METHOD),
         "order_status_rule": F.lit("exclude_cancelled"),
         "shopper_events_snapshot_id": F.lit(event_id),
         "order_lines_snapshot_id": F.lit(order_id),

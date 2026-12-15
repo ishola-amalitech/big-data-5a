@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 from pyspark.sql import SparkSession, functions as F
 
+from build_promotion_report import promotion_measures
 from iceberg_tables import history_namespace, read_current_snapshot
 from rebuild_month import during, equal_rows
 
@@ -45,8 +46,7 @@ def main() -> None:
         comparison_id, comparison = read_current_snapshot(
             spark, f"lake.{namespace}.promotion_performance"
         )
-        measures = [name for name in base.columns if not name.endswith("_snapshot_id")]
-        if not equal_rows(base.select(*measures), comparison.select(*measures)):
+        if not equal_rows(promotion_measures(base), promotion_measures(comparison)):
             raise RuntimeError("The benchmark's promotion results differ")
         print(f"Promotion measures match for snapshots {base_id} and {comparison_id}")
     finally:

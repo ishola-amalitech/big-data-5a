@@ -13,6 +13,7 @@ import pyarrow.parquet as pq
 from pyspark.sql import SparkSession, functions as F, types as T
 from pyspark.sql.functions.partitioning import months
 
+from build_promotion_report import promotion_measures
 from history_maintenance import evidence, sql
 from iceberg_tables import history_namespace, read_current_snapshot
 from rebuild_month import equal_rows
@@ -127,8 +128,7 @@ def month_check(spark: SparkSession, namespace: str, changed: bool) -> None:
             raise RuntimeError(f"{table} did not receive a new snapshot")
         reference = sql(spark, f"SELECT * FROM {table} VERSION AS OF {previous}")
         if name == "promotion_performance":
-            fields = [field for field in rows.columns if not field.endswith("_snapshot_id")]
-            rows, reference = rows.select(*fields), reference.select(*fields)
+            rows, reference = promotion_measures(rows), promotion_measures(reference)
         if not equal_rows(rows, reference):
             raise RuntimeError(f"{table} differs from the known-good history")
         current[name] = key
