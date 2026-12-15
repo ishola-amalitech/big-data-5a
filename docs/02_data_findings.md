@@ -135,8 +135,8 @@ to **GHS 2,394,819.13**. The reduction is GHS 337,039.56,
 or 12.34% of the pre-correction window revenue (337,039.56 ÷ 2,731,858.69).
 The estimate uses quantity × unit price − discount for each line and
 excludes cancelled lines. The existing rule still includes pending and
-returned lines. Applying the corrections and checking the published
-Iceberg figures are separate milestone work.
+returned lines. Applying the corrections confirmed these figures in
+the [published Iceberg report](04_iceberg_evolution.md#full-cohort-evidence).
 
 The full check also found 345,611 events from regular deliveries
 that arrived in a later month. Using only the legacy labels on Black

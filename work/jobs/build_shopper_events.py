@@ -9,7 +9,7 @@ import argparse
 from pathlib import Path
 
 from pyspark import StorageLevel
-from pyspark.sql import DataFrame, SparkSession, functions as F
+from pyspark.sql import Column, DataFrame, SparkSession, functions as F
 
 from iceberg_tables import write_monthly_table
 from parquet_source import inventory_parquet
@@ -22,13 +22,15 @@ from read_clickstream import SOURCE_SCHEMAS
 from read_reference import read_products
 
 
-def prepare_events(spark: SparkSession, files: dict[str, list[Path]]) -> DataFrame:
+def prepare_events(
+    spark: SparkSession, files: dict[str, list[Path]], predicate: Column | None = None
+) -> DataFrame:
     """Translate the two layouts to common columns after grouping exact payloads."""
     layouts: list[DataFrame] = []
     for era, paths in files.items():
         if not paths:
             continue
-        raw = group_raw_events(spark, era, paths)
+        raw = group_raw_events(spark, era, paths, predicate)
         # The Spark session runs in UTC, so the legacy Ghana wall-clock value
         # and the platform's UTC instant can share one timestamp representation.
         # Keep the original price columns and event label for audit. Divide a
@@ -105,18 +107,12 @@ def check_reconciliation(
     return retained
 
 
-def write_events(
-    spark: SparkSession,
-    classified: DataFrame,
-    namespace: str,
-    expected_months: dict[tuple[str, str | None], int],
-) -> None:
-    """Commit a full event rebuild and verify the resulting Iceberg snapshot."""
-    table = f"lake.{namespace}.shopper_events"
+def select_curated_events(classified: DataFrame) -> DataFrame:
+    """Project retained events onto the curated table's schema."""
     # Keep one canonical ID for joins while retaining how anonymous browsing was
     # recorded. The path is relative to the clickstream root and keeps delivery
     # evidence, including the ingest date on newer files.
-    events = classified.where(F.col("retained_rows") == 1).select(
+    return classified.where(F.col("retained_rows") == 1).select(
         "event_id", "session_id", "product_id", "category", "event_type", "event_type_raw",
         "device", "city", "referrer", "order_id", "era", "app_version", "first_source_file",
         F.col("event_local").cast("timestamp").alias("event_ts"),
@@ -126,8 +122,18 @@ def write_events(
         F.col("price_ghs").alias("price_ghs_raw"),
         F.col("price_pesewas").alias("price_pesewas_raw"),
     )
+
+
+def write_events(
+    spark: SparkSession,
+    classified: DataFrame,
+    namespace: str,
+    expected_months: dict[tuple[str, str | None], int],
+) -> None:
+    """Commit a full event rebuild and verify the resulting Iceberg snapshot."""
+    table = f"lake.{namespace}.shopper_events"
     snapshot_id, published = write_monthly_table(
-        spark, events, namespace, "shopper_events", "event_ts"
+        spark, select_curated_events(classified), namespace, "shopper_events", "event_ts"
     )
     month_counts = (
         published

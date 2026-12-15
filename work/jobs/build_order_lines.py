@@ -161,6 +161,15 @@ def main() -> None:
     try:
         spark.sparkContext.setLogLevel("WARN")
         print(f"Spark application: {spark.sparkContext.applicationId}")
+        target = f"lake.{namespace}.order_lines"
+        has_correction_reason = spark.catalog.tableExists(target) and (
+            "correction_reason" in spark.table(target).schema.fieldNames()
+        )
+        if has_correction_reason and (
+            spark.table(target).where(F.col("correction_reason").isNotNull()).limit(1).count()
+        ):
+            raise ValueError(f"{target} has Finance corrections that a raw rebuild would lose")
+
         events_table = f"lake.{namespace}.shopper_events"
         events_snapshot, events = read_current_snapshot(spark, events_table)
         print(f"Using {events_table} snapshot {events_snapshot} for purchase clocks")
@@ -180,6 +189,11 @@ def main() -> None:
             ):
                 raise ValueError("Corrected order lines do not match the reconciled line grain")
 
+            # The raw rebuild supplies recorded discounts. When the schema
+            # has evolved, provide its nullable reason column so the writer
+            # still matches the table before Finance corrections are applied.
+            if has_correction_reason:
+                lines = lines.withColumn("correction_reason", F.lit(None).cast("string"))
             snapshot, published = write_monthly_table(
                 spark, lines, namespace, "order_lines", "order_ts"
             )

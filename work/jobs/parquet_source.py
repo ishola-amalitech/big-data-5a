@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -31,8 +32,30 @@ def schema_fields(schema: pa.Schema) -> Iterable[pa.Field[pa.DataType]]:
     return cast("Iterable[pa.Field[pa.DataType]]", schema)
 
 
+def overlaps_time_range(
+    metadata: pq.FileMetaData, column_index: int, start: datetime, end: datetime
+) -> bool:
+    """Skip a file only if every row group's clock statistics rule it out."""
+    for group_index in range(metadata.num_row_groups):
+        statistics = metadata.row_group(group_index).column(column_index).statistics
+        if statistics is None or not statistics.has_min_max or statistics.null_count != 0:
+            return True
+        earliest: object = statistics.min
+        latest: object = statistics.max
+        if not isinstance(earliest, datetime) or not isinstance(latest, datetime):
+            return True
+        # Legacy wall clocks are Ghana time. Platform times already carry UTC.
+        if earliest.replace(tzinfo=UTC) < end and latest.replace(tzinfo=UTC) >= start:
+            return True
+    return False
+
+
 def inventory_parquet(
-    root: Path, source: str, schemas: dict[str, pa.Schema]
+    root: Path,
+    source: str,
+    schemas: dict[str, pa.Schema],
+    *,
+    time_range: tuple[str, datetime, datetime] | None = None,
 ) -> tuple[dict[str, list[Path]], dict[str, int]]:
     """Return file paths and footer row totals by recognized schema.
 
@@ -55,8 +78,14 @@ def inventory_parquet(
             observed = sorted(schema_fields(parquet.schema_arrow), key=lambda field: field.name)
             for era, fields in expected.items():
                 if observed == fields:
-                    files[era].append(path)
-                    row_counts[era] += parquet.metadata.num_rows
+                    if time_range is None or overlaps_time_range(
+                        parquet.metadata,
+                        parquet.schema_arrow.get_field_index(time_range[0]),
+                        time_range[1],
+                        time_range[2],
+                    ):
+                        files[era].append(path)
+                        row_counts[era] += parquet.metadata.num_rows
                     break
             else:
                 raise ValueError(

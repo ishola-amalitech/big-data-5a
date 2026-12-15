@@ -4,6 +4,17 @@ from pyspark.sql import DataFrame, SparkSession, functions as F
 from pyspark.sql.functions.partitioning import months
 
 
+def live_files(spark: SparkSession, table: str) -> dict[str, tuple[int, int, int]]:
+    """Capture current file identities, content types, row counts, and sizes."""
+    files = spark.table(f"{table}.files").select(
+        "file_path", "content", "record_count", "file_size_in_bytes"
+    )
+    return {
+        row.file_path: (row.content, row.record_count, row.file_size_in_bytes)
+        for row in files.collect()
+    }
+
+
 def read_current_snapshot(spark: SparkSession, table: str) -> tuple[int, DataFrame]:
     """Return the main snapshot ID and a DataFrame pinned to that version."""
     if not spark.catalog.tableExists(table):

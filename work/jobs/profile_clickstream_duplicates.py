@@ -14,9 +14,13 @@ from read_clickstream import SOURCE_SCHEMAS
 from read_reference import read_products, read_promotions
 
 
-def group_raw_events(spark: SparkSession, era: str, paths: list[Path]) -> DataFrame:
+def group_raw_events(
+    spark: SparkSession, era: str, paths: list[Path], predicate: Column | None = None
+) -> DataFrame:
     """Keep one row per exact payload and count its delivery records."""
     events = read_parquet(spark, SOURCE_SCHEMAS[era], paths)
+    if predicate is not None:
+        events = events.where(predicate)
     # Group by every original field, including nulls. The file name is evidence
     # of delivery and must not make otherwise identical events look different.
     return events.withColumn(

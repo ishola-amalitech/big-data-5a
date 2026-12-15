@@ -93,5 +93,6 @@ The shared measurement template at `Resources/templates.md` was unavailable
 when these results were recorded. Before submission, transfer the evidence
 to that template once it is available. The first full Spark build and its
 timing are in the [curated-history report](03_curated_history.md#first-full-cohort-run).
-The Spark-to-Pandas comparison, file-layout experiments, and monthly
-rebuild measurement remain open.
+The [March-only rebuild runs](04_iceberg_evolution.md#full-cohort-verification)
+record the monthly timings and their misses. The Spark-to-Pandas
+comparison and file-layout experiments remain open.

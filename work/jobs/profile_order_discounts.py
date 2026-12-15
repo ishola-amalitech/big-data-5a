@@ -17,12 +17,6 @@ from read_reference import read_corrections
 
 def assess_corrections(corrections: DataFrame, versions: DataFrame) -> DataFrame:
     """Count every Finance record and identify safe candidates for the estimate."""
-    # Collapse exact copies before the join. If details disagree for a key,
-    # leave the whole key for review rather than guessing Finance's intent.
-    requests = corrections.groupBy(*corrections.columns).agg(F.count("*").alias("records"))
-    by_line = Window.partitionBy(*LINE_KEY)
-    requests = requests.withColumn("requests_for_line", F.count("*").over(by_line))
-
     # Keep ambiguous source orders visible so they can be distinguished from
     # genuinely missing order lines. The summary has at most one row per key.
     retained = F.col("retained_rows") == 1
@@ -31,6 +25,16 @@ def assess_corrections(corrections: DataFrame, versions: DataFrame) -> DataFrame
         F.max(F.when(retained, F.col("discount_ghs"))).alias("recorded_discount"),
         F.max(F.when(retained, F.col("quantity") * F.col("unit_price_ghs"))).alias("line_gross"),
     )
+    return match_correction_requests(corrections, targets)
+
+
+def match_correction_requests(corrections: DataFrame, targets: DataFrame) -> DataFrame:
+    """Classify requests against at most one summarized target per order line."""
+    # Collapse exact copies before the join. If details disagree for a key,
+    # leave the whole key for review rather than guessing Finance's intent.
+    requests = corrections.groupBy(*corrections.columns).agg(F.count("*").alias("records"))
+    by_line = Window.partitionBy(*LINE_KEY)
+    requests = requests.withColumn("requests_for_line", F.count("*").over(by_line))
     matched = requests.join(targets, list(LINE_KEY), "left")
     invalid_key = (
         F.col("order_id").isNull() | (F.trim("order_id") == "")

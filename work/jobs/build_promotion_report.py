@@ -146,6 +146,46 @@ def calculate_report(
     return report
 
 
+def publish_report(spark: SparkSession, root: Path, namespace: str) -> int:
+    """Rebuild the report from pinned inputs and return the verified snapshot ID."""
+    calendar, expected_rows = read_promotions(spark, root / "reference/promotions.csv")
+    if expected_rows == 0:
+        raise ValueError("The promotion calendar contains no windows")
+    if calendar.where(
+        (F.col("starts_at_local") < F.lit(HISTORY_START).cast("timestamp_ntz"))
+        | (F.col("ends_at_local") > F.lit(HISTORY_END).cast("timestamp_ntz"))
+    ).limit(1).count():
+        raise ValueError("A promotion window falls outside the cohort history")
+    event_id, events = read_current_snapshot(spark, f"lake.{namespace}.shopper_events")
+    order_id, orders = read_current_snapshot(spark, f"lake.{namespace}.order_lines")
+    details, windows = plan_windows(calendar)
+    report = calculate_report(details, windows, events, orders).withColumns({
+        "baseline_method": F.lit("prior_week_provisional"),
+        "order_status_rule": F.lit("exclude_cancelled"),
+        "shopper_events_snapshot_id": F.lit(event_id),
+        "order_lines_snapshot_id": F.lit(order_id),
+    }).persist()
+    try:
+        counts = report.agg(
+            F.count("*").alias("rows"), F.count_distinct("promo_code").alias("codes")
+        ).first()
+        if counts is None or counts.rows != expected_rows or counts.codes != expected_rows:
+            raise ValueError("Report must contain exactly one row for each calendar promotion")
+        snapshot, published = write_monthly_table(
+            spark, report, namespace, "promotion_performance", "starts_at_local"
+        )
+        # The report is small enough to compare every column and duplicate
+        # multiplicity. Iceberg can reorder columns, so align them first.
+        saved = published.select(*report.columns)
+        if report.exceptAll(saved).unionByName(saved.exceptAll(report)).limit(1).count():
+            raise RuntimeError(f"Promotion report verification failed for snapshot {snapshot}")
+        report.groupBy("baseline_status").count().orderBy("baseline_status").show()
+        print(f"Verified {expected_rows} promotion rows in snapshot {snapshot}")
+        return snapshot
+    finally:
+        report.unpersist()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export_dir", type=Path)
@@ -162,41 +202,7 @@ def main() -> None:
     try:
         spark.sparkContext.setLogLevel("WARN")
         print(f"Spark application: {spark.sparkContext.applicationId}")
-        calendar, expected_rows = read_promotions(spark, root / "reference/promotions.csv")
-        if expected_rows == 0:
-            raise ValueError("The promotion calendar contains no windows")
-        if calendar.where(
-            (F.col("starts_at_local") < F.lit(HISTORY_START).cast("timestamp_ntz"))
-            | (F.col("ends_at_local") > F.lit(HISTORY_END).cast("timestamp_ntz"))
-        ).limit(1).count():
-            raise ValueError("A promotion window falls outside the cohort history")
-        event_id, events = read_current_snapshot(spark, f"lake.{namespace}.shopper_events")
-        order_id, orders = read_current_snapshot(spark, f"lake.{namespace}.order_lines")
-        details, windows = plan_windows(calendar)
-        report = calculate_report(details, windows, events, orders).withColumns({
-            "baseline_method": F.lit("prior_week_provisional"),
-            "order_status_rule": F.lit("exclude_cancelled"),
-            "shopper_events_snapshot_id": F.lit(event_id),
-            "order_lines_snapshot_id": F.lit(order_id),
-        }).persist()
-        try:
-            counts = report.agg(
-                F.count("*").alias("rows"), F.count_distinct("promo_code").alias("codes")
-            ).first()
-            if counts is None or counts.rows != expected_rows or counts.codes != expected_rows:
-                raise ValueError("Report must contain exactly one row for each calendar promotion")
-            snapshot, published = write_monthly_table(
-                spark, report, namespace, "promotion_performance", "starts_at_local"
-            )
-            # The report is small enough to compare every column and duplicate
-            # multiplicity. Iceberg can reorder columns, so align them first.
-            saved = published.select(*report.columns)
-            if report.exceptAll(saved).unionByName(saved.exceptAll(report)).limit(1).count():
-                raise RuntimeError(f"Promotion report verification failed for snapshot {snapshot}")
-            report.groupBy("baseline_status").count().orderBy("baseline_status").show()
-            print(f"Verified {expected_rows} promotion rows in snapshot {snapshot}")
-        finally:
-            report.unpersist()
+        publish_report(spark, root, namespace)
     finally:
         spark.stop()
 
