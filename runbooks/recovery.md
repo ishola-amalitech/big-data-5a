@@ -22,8 +22,8 @@ and recent history. Compare them with the pre-run IDs. A table can have
 committed even if its writer died before printing confirmation. A new main
 snapshot proves that table committed. Declare the batch complete only when
 the container exits successfully, all three outputs reconcile, and the
-completion record (`MONTH_COMPLETED`) agrees with the three main references. The promotion
-table should identify the correct event and order snapshots for refreshed
+completion record (`MONTH_COMPLETED`) agrees with the three main references.
+The promotion table should identify the correct event and order snapshots for refreshed
 promotions. Unaffected promotions can retain their original provenance.
 
 ```sh
@@ -102,7 +102,8 @@ snapshot set. Keep the incident snapshots until the investigation closes.
   action at the affected table's data directory, inspect the candidates,
   and use a cutoff older than any active writer or retry. Retain the usual
   three-day safety interval for operational cleanup. The disposable
-  rehearsal can use a shorter interval for the known interrupted write.
+  rehearsal kept that cutoff and backdated the known scratch file after
+  the writer had stopped and the main snapshot was verified.
   Check that deletion removed the reviewed candidates and that current and
   pinned snapshots still read. Keep per-file lists private.
 

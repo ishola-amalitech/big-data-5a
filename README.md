@@ -72,11 +72,24 @@ and shared data volumes.
 
 ### Run the pipeline
 
-Follow the [generator and service setup](provided_resources/README.md)
-from the repository root. Build the events, order lines, and promotion
-report in that order. Apply the schema and partition changes and then
-the Finance replacements. The full commands, input paths, and expected
-checks are in the [build procedure](docs/03_curated_history.md#full-cohort-rebuild)
+Start Compose from the repository root. The supplied generator guide
+uses a generic `dev` folder. Generate the assigned-cohort development
+export at the path used by this repository's build and rehearsal commands.
+Use an empty or absent output folder.
+[Supplied setup guide](provided_resources/README.md)
+
+```sh
+docker compose up -d
+docker compose exec -T spark bash -c '
+  python /home/jovyan/tools/generate_history.py \
+    --cohort "$COHORT" --scale 0.02 --out /home/jovyan/data/cohort_1-dev-002
+'
+```
+
+Build the events, order lines, and promotion report in that order.
+Apply the schema and partition changes and then the Finance replacements.
+The full commands, input paths, and expected checks are in the
+[build procedure](docs/03_curated_history.md#full-cohort-rebuild)
 and [evolution procedure](docs/04_iceberg_evolution.md).
 
 For a monthly repair, use the command and completion checks in the
