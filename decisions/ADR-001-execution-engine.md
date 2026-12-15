@@ -1,51 +1,78 @@
-# ADR 001 · Use DuckDB for the raw promotion workload on one machine
+# ADR-001: Use DuckDB for the promotion workload on one machine
 
-| Field | Value |
-| --- | --- |
-| Status | Accepted for the lab |
-| Date | 2026-12-15 |
-| Decision owner | Analytics engineering lead |
+- **Status:** Accepted
+- **Date:** 2026-12-15
+- **Decision owner:** Analytics engineering lead
 
-Use DuckDB as the single-machine option for the measured promotion
-workload. Use the existing Spark and Iceberg pipeline for the audited
-history, Finance corrections, snapshot comparisons, and the Module 5B
-read interface. Defer a cluster purchase while measuring and tuning
-the operational pipeline on the pinned lab machine.
+## Context
 
-## Evidence
+Adwoa's Pandas script ran out of memory at 3% of the assigned
+`cohort_1` history on the 2 GiB laptop profile. Nana needed to know
+whether the report required a cluster at current and triple volume.
+The audited history also has separate full-rebuild and monthly-repair
+deadlines. [Pandas baseline](../docs/01_runtime_report.md#pandas-baseline-with-cohort_1)
 
-The same 74 promotion rows reconciled between Spark and DuckDB. At
-4 CPUs and 6 GiB, DuckDB used 17.728 s at current volume and 37.004 s
-at triple volume, compared with Spark's 115.872 s and 188.896 s.
-With 2 CPUs and 2 GiB, DuckDB finished in 21.676 s and 63.620 s.
-The triple laptop run reached its memory cap with zero OOM kills.
-These are single measurements of Adwoa's raw report rules.
-[Workload results](../docs/06_benchmark_workload.md#measured-promotion-workloads)
+## Decision
 
-The operational pipeline has its own targets. The latest full rebuild
-through Finance took 31 min 8 s against a 20-minute target. The
-full-cohort March rerun took 4 min 15 s with default settings against
-a three-minute target. The standalone tuned March rerun took 8 min
-35 s. The earlier tuned run indicated a faster estimate after
-subtracting verification time, and that gain did not repeat. The rebuild also processes shopper
-events, publishes audited tables, and applies Finance corrections. [Operational timings](../docs/01_runtime_report.md#execution-tuning-and-rebuild-targets)
+Use DuckDB on one machine for the measured promotion workload and
+defer a cluster purchase. Keep Spark and Iceberg for curated history,
+Finance corrections, audit snapshots, and the Module 5B read interface.
 
-## Alternatives and fallback
+## Alternatives considered
 
-Running the supplied Pandas script preserves the original analyst
-workflow. The smallest tested OOM was at 3% of history under the
-laptop profile. A larger machine or cluster would increase the
-available resources. Its cost requires evidence from rebuilds and
-targeted corrections, including work at a representative growth
-volume. Moving the whole pipeline to DuckDB would require separate
-verification of Iceberg publishing, exact monthly repair, and the
-Module 5B read contract.
+### Alternative A: Keep the supplied Pandas report
 
-Repeat the laptop workload with production-like growth and file
-shape before committing to its triple-volume headroom. If the
-laptop run fails or breaches the business deadline, rerun at the
-measured 4 CPU / 6 GiB limit while investigating the resource
-bottleneck. Reassess infrastructure after comparing tuned full
-and monthly rebuild timings with their targets. Buying capacity too early
-would add cost before we know which work benefits from it. Waiting too
-long would leave the repair deadlines unresolved.
+- **How it would work:** Run Adwoa's existing script against each export.
+- **Why it is attractive:** It preserves the analyst's workflow with
+  minimal migration effort.
+- **Why rejected:** The 2 GiB profile completed at 2% scale and ran
+  out of memory at 3% and 5%.
+
+### Alternative B: Use Spark for the report and add computing capacity
+
+- **How it would work:** Run the matching Spark query on a larger
+  machine or a cluster, with a separate trial for the audited rebuild.
+- **Why it is attractive:** More computing capacity could address the
+  rebuild and repair deadlines if resource pressure is the bottleneck.
+- **Why rejected:** The report already completed on the existing laptop
+  at both tested volumes. A cluster's effect on the audited jobs still
+  requires its own comparison.
+
+### Alternative C: Move the whole pipeline to DuckDB
+
+- **How it would work:** Move the report, curated writes, correction
+  processing, and audit operations to the same engine.
+- **Why it is attractive:** The team would have one main engine to
+  operate and maintain.
+- **Why rejected:** This benchmark verifies the raw report. Moving the
+  pipeline would require separate verification of Iceberg publishing,
+  exact monthly repair, and the Module 5B read contract.
+
+## Consequences
+
+- **What this buys:** The same 74 promotion rows reconciled at current
+  and triple volume. At 4 CPUs / 6 GiB, DuckDB took 17.728 s and 37.004 s,
+  and Spark took 115.872 s and 188.896 s. At 2 CPUs / 2 GiB, DuckDB took
+  21.676 s and 63.620 s and finished both runs. [Workload results](../docs/06_benchmark_workload.md#measured-promotion-workloads)
+- **What this costs:** The team maintains two paths. The audit rebuild
+  took 31 min 8 s against a 20-minute target. March took 4 min 15 s
+  with default settings and 8 min 35 s on the standalone tuned run,
+  both above the three-minute target. The earlier tuned estimate
+  did not hold. [Operational timings](../docs/01_runtime_report.md#execution-tuning-and-rebuild-targets)
+- **What it costs the client if I am wrong:** Deferring capacity can
+  leave the audited history unavailable for longer than agreed.
+  Buying capacity before isolating the bottleneck can add spend
+  without making the required jobs faster.
+- **What would make me revisit this:** Repeat the laptop test with
+  production-like growth and file sizes. If it fails or misses the
+  business deadline, use the measured 4 CPU / 6 GiB profile while
+  investigating. Reassess capacity separately if repeatable tuning
+  leaves the audited rebuild or repair above its target.
+
+## What this survives
+
+The report matched at both tested volumes, including triple volume on
+the laptop at its memory cap with zero OOM kills. The triple test
+repeats the existing data mix. The decision covers that workload and
+leaves changes in real file sizes, data mix, and audit deadlines as
+explicit triggers for another test.

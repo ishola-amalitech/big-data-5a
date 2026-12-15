@@ -1,52 +1,78 @@
-# ADR 004 · Reconcile at source grain before publishing revenue
+# ADR-004: Reconcile events, order lines, and corrections before publishing
 
-| Field | Value |
-| --- | --- |
-| Status | Accepted for the lab |
-| Date | 2026-12-15 |
-| Decision owner | Data platform lead |
+- **Status:** Accepted
+- **Date:** 2026-12-15
+- **Decision owner:** Data platform lead
 
-Keep one shopper event per valid event ID when every original
-payload field agrees. Keep the latest export per order line, using
-the order ID and line number together. Stop publication on
-ambiguous events, conflicting latest lines, or an unsupported
-source layout. Resolve the order clock before assigning a line to
-a month or a promotion. Apply each verified Finance replacement
-to the matched line once, retain its reason, and record before and
-after snapshots with an audit of all requests.
+## Context
 
-## Evidence
+Clickstream resends can repeat an event, order exports can contain
+several versions of a line, and a clock error can put a purchase in
+the wrong window. Finance supplies replacement discounts for
+specified lines. Each source needs its own identity and audit
+rules to keep repeated deliveries and retries from changing revenue.
 
-At scale 1.0, 107,923,388 event rows reconciled to 107,493,893 kept
-and 429,495 exact copies. The original labels and prices were part
-of the equality check. The 5,310,290 raw order lines reconciled to
-5,089,479 latest lines and 220,811 older versions. The clock
-repair changed the month of 1,100 lines and affected order counts
-or revenue in 43 of 74 promotions. [Reconciliation](../docs/02_data_findings.md#full-export-inventory)
+## Decision
 
-Finance sent 1,891 records. The pipeline applied 1,884 distinct
-requests, accounted for two extra copies, and recorded five no-match
-requests. Processing the same input again applied zero updates.
-For the Fashion sale `FS2603A`, 1,768 applied lines met the sale's
-inclusion rules. The correction reduced its after-discount revenue
-by GHS 337,039.56 without changing its order count.
+Keep one valid event when all original payload fields agree, keep
+the newest version per order ID and line number, and correct the
+order clock before assigning a reporting window. Apply each verified
+Finance discount as a replacement, retain its reason and audit
+snapshots, and stop publication on ambiguous events, conflicting
+latest lines, or an unsupported layout.
+
+## Alternatives considered
+
+### Alternative A: Keep the first record for each repeated event ID
+
+- **How it would work:** Choose one record per event ID without
+  comparing the original payload fields.
+- **Why it is attractive:** It is a simple way to collapse resends.
+- **Why rejected:** It can select an arbitrary record when an ID has
+  conflicting payloads, including across storefront versions.
+
+### Alternative B: Count every order export as a sale line
+
+- **How it would work:** Include every delivered order record in
+  the reporting joins.
+- **Why it is attractive:** It keeps the raw version history visible
+  and avoids resolving changes in status.
+- **Why rejected:** It counts older line versions as additional
+  sales, including rows superseded by cancellations.
+
+### Alternative C: Apply blanket discounts or add Finance amounts on retry
+
+- **How it would work:** Treat zero discounts as missing or add the
+  supplied amount to the amount already recorded.
+- **Why it is attractive:** Either rule is simpler than matching each
+  verified correction to its specific line.
+- **Why rejected:** Valid full-price rows can have zero discounts.
+  Adding amounts can count a correction again when the job retries.
+
+## Consequences
+
+- **What this buys:** At full scale, 107,923,388 event rows reconciled
+  to 107,493,893 kept and 429,495 exact copies. The 5,310,290 raw order
+  lines reconciled to 5,089,479 latest lines and 220,811 older versions.
+  The clock correction moved 1,100 lines to a different month and
+  changed order counts or revenue in 43 of 74 promotions. [Reconciliation](../docs/02_data_findings.md#full-export-inventory)
+- **What this costs:** The pipeline checks timestamps, versions,
+  exact payloads, and Finance requests before it publishes.
+  Five no-match Finance requests stay in the audit for follow-up.
+- **What it costs the client if I am wrong:** A bad rule can assign
+  orders to the wrong sale or misstate revenue. Investigating and
+  reprocessing the affected months would delay reliable reporting.
+- **What would make me revisit this:** Pause publication and use the
+  previous verified snapshots if any governed conflict or invalid
+  row remains unresolved or a period fails to balance. Revisit the
+  clock rule when a new source has a different purchase-to-order
+  timing pattern. [Recovery runbook](../runbooks/recovery.md)
+
+## What this survives
+
+The full Finance run reconciled 1,891 records to 1,884 applied
+requests, two extra copies, and five no-match requests. A retry
+applied zero updates. Of the applied requests, 1,768 fell within
+the March Fashion sale's inclusion rules. They lowered after-discount
+revenue by GHS 337,039.56 and preserved the order count.
 [Finance evidence](../docs/04_iceberg_evolution.md#full-cohort-evidence)
-
-## Alternatives and fallback
-
-Dropping every repeated event ID is simpler. It can select a version
-arbitrarily when payloads disagree. Counting all order exports keeps
-the raw history visible, and it counts older versions and statuses as
-if they were new sales. Blanket replacement of zero discounts would
-treat valid full-price rows as errors. Applying Finance amounts as
-increments would change revenue on a retry.
-
-Require zero unresolved conflicting or invalid rows governed by the
-write checks and an exact reconciliation by the relevant period. If
-an input breaches either condition, pause publication and investigate
-using the previous verified snapshots. Resolve missing Finance lines
-with Finance and keep them visible in the audit. Review the clock
-rule before accepting a source with a different purchase-to-order
-time pattern. A wrong rule can misstate campaign revenue, and the
-rollback or reprocessing cost grows with the affected period.
-[Recovery runbook](../runbooks/recovery.md)

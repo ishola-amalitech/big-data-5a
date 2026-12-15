@@ -1,45 +1,77 @@
-# ADR 002 · Keep existing files in the last 90 days
+# ADR-002: Keep existing files and partition new writes by day and category
 
-| Field | Value |
-| --- | --- |
-| Status | Accepted for the lab |
-| Date | 2026-12-15 |
-| Decision owner | Data platform lead |
+- **Status:** Accepted
+- **Date:** 2026-12-15
+- **Decision owner:** Data platform lead
 
-Keep day-and-category partitioning for new writes to the curated event
-and order tables. Keep existing monthly files readable under their
-original spec. Avoid a preemptive rewrite of both tables for the most
-recent 90 days. Use the existing Zstandard compression and default
-writer target for ordinary writes.
+## Context
 
-## Evidence
+Adwoa typically queries the last 90 days by day and category. Module 5B
+may also need narrower event lookups. The existing monthly files
+already hold the history. We tested whether rewriting the recent
+slice would help both access patterns.
 
-On the full `cohort_1` history, the daily Zstandard order layout made
-Adwoa's broad 90-day query slower, from 4.468 s to 6.496 s. It cut
-the seven-day Fashion order lookup from 0.881 s to 0.434 s. The
-representative single-day Fashion event lookup fell from 1.064 s to
-0.355 s. Rewriting its 90-day input slice took 82.573 s. All variants
-matched the relevant control results. Each query ran once in a fixed
-order, so repeat the promising cases under the actual Module 5B read
-pattern before relying on the size of the gain. [Layout evidence](../docs/01_runtime_report.md#should-we-rewrite-the-last-90-days)
+## Decision
 
-## Alternatives and fallback
+Keep existing monthly files under their original partition spec and
+use day-and-category partitioning for new event and order writes.
+Keep Zstandard and the 512 MiB writer target for ordinary writes.
 
-A 90-day rewrite of both tables helps selective category lookups. It
-adds files and maintenance work, and none of the measured variants
-helped Adwoa's broad query. Small Zstandard files amplified that cost
-in the test. Daily Snappy wrote faster and used more space. Keep all
-three variants as experiments.
+## Alternatives considered
 
-If repeated narrow event lookups miss the latency agreed for Module 5B,
-repeat the paired control and daily-layout experiment with that query.
-As a starting estimate, saving 0.709 s per request would offset 82.573 s
-of one-time preparation after about 117 equivalent sequential lookups
-(`ceil(82.573 / 0.709)`). That calculation assumes the observed saving
-holds and excludes storage, ongoing rewrites and audit retention.
-Compare cumulative savings with those costs before publishing a targeted
-rewrite. Keep the pre-rewrite snapshot available for audit and recovery.
+### Alternative A: Rewrite both tables' last 90 days with daily Zstandard
 
-If narrow queries become dominant, the existing files can add avoidable
-latency. An unnecessary rewrite would add files and maintenance work
-while slowing the broad query observed here.
+- **How it would work:** Rewrite the recent slice of both tables into
+  day-and-category partitions using the standard file target.
+- **Why it is attractive:** The seven-day Fashion order lookup fell
+  from 0.881 s to 0.434 s, and the single-day Fashion event lookup fell
+  from 1.064 s to 0.355 s.
+- **Why rejected:** The broad order query rose from 4.468 s to 6.496 s.
+  The event rewrite alone took 82.573 s in the full-cohort slice.
+
+### Alternative B: Use a 16 KiB target for the daily order rewrite
+
+- **How it would work:** Keep day-and-category partitioning and
+  Zstandard with a much smaller writer target.
+- **Why it is attractive:** Small files can make highly selective
+  reads cheaper when the data can be pruned.
+- **Why rejected:** The test wrote 904 files and the broad query took
+  8.641 s. The narrow Fashion query took 0.473 s, slower than with
+  the 512 MiB target.
+
+### Alternative C: Use Snappy for the daily order rewrite
+
+- **How it would work:** Keep the daily spec and standard writer
+  target and change the compression codec.
+- **Why it is attractive:** Snappy wrote the 360 files in 6.126 s,
+  compared with 12.166 s for daily Zstandard, and the narrow Fashion
+  query took 0.326 s.
+- **Why rejected:** It used about 35.1% more stored bytes than daily
+  Zstandard, and the broad query still took 4.771 s against the
+  existing layout's 4.468 s. [Layout timings, file sizes, and scan bytes](../docs/01_runtime_report.md#should-we-rewrite-the-last-90-days)
+
+## Consequences
+
+- **What this buys:** Adwoa keeps the faster observed broad query,
+  with no rewrite needed for the existing files.
+- **What this costs:** Narrow searches over old monthly files can
+  take longer. A 512 MiB writer target still produces smaller files
+  when a day-and-category partition holds little data.
+- **What it costs the client if I am wrong:** If narrow requests
+  dominate, consumers can experience avoidable latency. An unnecessary
+  rewrite would add maintenance work and files while slowing the
+  measured broad query.
+- **What would make me revisit this:** If repeated Module 5B event
+  lookups miss their agreed latency, repeat the paired test under its
+  actual read pattern. At the observed 0.709 s saving per request,
+  the 82.573 s preparation cost breaks even after about 117 sequential
+  lookups, before ongoing storage, rewrites, and audit retention.
+  Keep the earlier snapshot available for any targeted rewrite.
+
+## What this survives
+
+Every measured layout returned the same control results. The test
+covered an all-category 90-day order query, a seven-day Fashion order
+lookup, and a single-day Fashion event lookup. Each query ran once
+in fixed order, so the measured gains are a basis for another test
+when the read pattern changes.

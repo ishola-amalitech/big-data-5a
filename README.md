@@ -28,7 +28,7 @@
 | [Interrupted-write rehearsal](postmortems/01-interrupted-iceberg-write.md) | Stopped writer, snapshot visibility, and orphan cleanup verified. |
 | [Schema-change rehearsal](postmortems/02-unsupported-clickstream-schema.md) | Unsupported change rejected before publication and the March retry verified. |
 | [Nana’s decision memo](docs/07_nana_decision_memo.md) | Budget and computing recommendation based on the verified promotion figures. |
-| Instructor-led incident drills and shared course templates | Instructor-led drills pending. The repository contains the completed rehearsals. The shared templates were unavailable locally. |
+| Shared course templates | All five ADRs use the shared ADR template. The other shared templates are unavailable locally. |
 
 ## Local setup
 
