@@ -19,4 +19,7 @@ dev = [
 
 [tool.pyright]
 include = ["work/jobs", "work/benchmarks", "work/planner"]
+pythonVersion = "3.13"
 typeCheckingMode = "strict"
+# Resolve the locked uv dependencies even if the editor cached another interpreter.
+extraPaths = [".venv/lib/python3.13/site-packages", ".venv/Lib/site-packages"]
