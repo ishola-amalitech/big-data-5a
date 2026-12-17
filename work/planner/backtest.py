@@ -17,6 +17,11 @@ from numpy.typing import NDArray
 from model import Analog, Campaign, History, forecast, scenario_revenue
 
 
+# Fix the strength before replay to shrink category and time effects in
+# small training sets. Leave the shared intercept unpenalized.
+RIDGE_PENALTY = 4.0
+
+
 @dataclass(frozen=True)
 class Replay:
     actual_orders: int
@@ -47,24 +52,37 @@ def ridge_ratios(
     """Fit two regularized log ratios using only campaigns available at decision time."""
     if len(training) < 8:
         return None
-    X: NDArray[np.float64] = np.asarray([
-        features(row.campaign.category, row.campaign.start.hour, row.campaign.start.weekday(), categories)
-        for row in training
-    ], dtype=np.float64)
-    ratios: NDArray[np.float64] = np.asarray([
+    design_matrix: NDArray[np.float64] = np.asarray(
         [
-            row.recorded.orders / row.ordinary.orders,
-            scenario_revenue(row, campaign.discount_pct) / row.ordinary.revenue_ghs,
-        ]
-        for row in training
-    ], dtype=np.float64)
-    if np.any(ratios <= 0):
+            features(
+                row.campaign.category,
+                row.campaign.start.hour,
+                row.campaign.start.weekday(),
+                categories,
+            )
+            for row in training
+        ],
+        dtype=np.float64,
+    )
+    training_ratios: NDArray[np.float64] = np.asarray(
+        [
+            [
+                row.recorded.orders / row.ordinary.orders,
+                scenario_revenue(row, campaign.discount_pct) / row.ordinary.revenue_ghs,
+            ]
+            for row in training
+        ],
+        dtype=np.float64,
+    )
+    if np.any(training_ratios <= 0):
         return None
-    # Shrink the hour, weekend and category effects toward the shared intercept.
-    # The fixed penalty is chosen before replay and is never tuned on holdout sales.
-    penalty: NDArray[np.float64] = np.eye(X.shape[1], dtype=np.float64) * 4
+    log_ratios = np.log(training_ratios)
+    penalty = np.eye(design_matrix.shape[1], dtype=np.float64) * RIDGE_PENALTY
     penalty[0, 0] = 0
-    coefficients = np.linalg.solve(X.T @ X + penalty, X.T @ np.log(ratios))
+    coefficients = np.linalg.solve(
+        design_matrix.T @ design_matrix + penalty,
+        design_matrix.T @ log_ratios,
+    )
     target = campaign.start
     design: NDArray[np.float64] = np.asarray(
         features(campaign.category, target.hour, target.weekday(), categories), dtype=np.float64

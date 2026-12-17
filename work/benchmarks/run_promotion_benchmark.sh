@@ -26,16 +26,22 @@ if [[ ! $dataset =~ ^[[:alnum:]_.-]+$ || $dataset == . || $dataset == .. ||
 fi
 
 docker compose --profile baseline run -T --no-deps --name "$run_name" \
+  -e "BENCHMARK_OUTPUT_DIR=${BENCHMARK_OUTPUT_DIR:-/home/jovyan/work/data/benchmarks}" \
   --entrypoint /bin/bash "$profile" -ec '
     engine=$1
     profile=$2
     data="/home/jovyan/data/$3"
-    output="/home/jovyan/work/data/benchmarks/$4.csv"
+    if [[ $BENCHMARK_OUTPUT_DIR != /* ]]; then
+      printf "BENCHMARK_OUTPUT_DIR must be an absolute container path.\n" >&2
+      exit 2
+    fi
+    output="$BENCHMARK_OUTPUT_DIR/$4.csv"
     shift 4
     entrypoint=/home/jovyan/work/jobs/benchmark_promotion_report.py
     driver=/home/jovyan/work/benchmarks/measure_command.py
     if [[ $engine == duckdb ]]; then
-      # Install from the staged wheel before starting the measured command.
+      # Follow docs/06_benchmark_workload.md to stage the wheel. Installation
+      # stays outside the measured command.
       python -m pip install --no-index --no-deps --find-links \
         /home/jovyan/work/data/benchmarks/wheels --target /tmp/lab5a-duckdb duckdb==1.5.4
       threads=2
@@ -46,8 +52,14 @@ docker compose --profile baseline run -T --no-deps --name "$run_name" \
       fi
       # Plain Python does not get the bundled Spark Python import paths.
       # The benchmark uses the same schema helpers without starting a JVM.
-      py4j=(/usr/local/spark/python/lib/py4j-*-src.zip)
-      export PYTHONPATH="/tmp/lab5a-duckdb:/usr/local/spark/python/lib/pyspark.zip:${py4j[0]}"
+      # Count glob matches so a missing or ambiguous bundle fails explicitly.
+      shopt -s nullglob
+      py4j_archives=(/usr/local/spark/python/lib/py4j-*-src.zip)
+      if (( ${#py4j_archives[@]} != 1 )); then
+        printf "Expected exactly one Py4J source archive in the Spark image.\n" >&2
+        exit 2
+      fi
+      export PYTHONPATH="/tmp/lab5a-duckdb:/usr/local/spark/python/lib/pyspark.zip:${py4j_archives[0]}"
       exec python "$driver" python "$entrypoint" --engine duckdb \
         --data "$data" --out "$output" --threads "$threads" --memory "$memory"
     fi

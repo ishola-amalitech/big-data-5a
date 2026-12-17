@@ -21,5 +21,6 @@ dev = [
 include = ["work/jobs", "work/benchmarks", "work/planner"]
 pythonVersion = "3.13"
 typeCheckingMode = "strict"
-# Resolve the locked uv dependencies even if the editor cached another interpreter.
+# Pylance and Pyright fallback for uv's Python 3.13 venv on Unix and Windows.
+# These paths affect type analysis only. The selected interpreter runs the code.
 extraPaths = [".venv/lib/python3.13/site-packages", ".venv/Lib/site-packages"]

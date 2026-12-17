@@ -240,7 +240,7 @@ def run_duckdb(
 
 
 def publish(path: Path, rows: list[MetricRow], expected: int) -> None:
-    """Write the small aggregate atomically and retain blank zero-view ratios."""
+    """Publish a complete aggregate once and retain blank zero-view ratios."""
     if len(rows) != expected or len({row[0] for row in rows}) != expected:
         raise ValueError(f"Expected {expected} report rows with distinct promotion codes")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -257,7 +257,9 @@ def publish(path: Path, rows: list[MetricRow], expected: int) -> None:
                 )
                 writer.writerow((*row, ratio))
             handle.close()
-            temporary.replace(path)
+            # Both files are in the same directory. Linking publishes the
+            # completed CSV atomically and fails if another writer got there first.
+            path.hardlink_to(temporary)
         finally:
             temporary.unlink(missing_ok=True)
 
@@ -274,6 +276,8 @@ def main() -> None:
     output = Path(args.out).resolve()
     if output.is_relative_to(root):
         parser.error("choose a report path outside the raw export")
+    if output.exists():
+        parser.error(f"report already exists at {output}. Choose a new output path.")
     calendar = read_calendar(root / "reference/promotions.csv")
     events, event_count = inventory_parquet(root / "clickstream", "clickstream", EVENT_SCHEMAS)
     orders, order_count = inventory_parquet(root / "orders", "orders", ORDER_SCHEMAS)

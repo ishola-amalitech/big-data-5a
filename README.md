@@ -36,6 +36,11 @@ Run Compose from the project root. On a fresh checkout, copy the example to
 `.env`, then set `COHORT` to the assigned seed and `JUPYTER_TOKEN` to a local
 token. The default `WORK_DIR=./work` is relative to the root.
 
+Before starting Compose, choose the project whose volumes you want to use.
+If you already created volumes from the original `provided_resources/`
+location, run `export COMPOSE_PROJECT_NAME=provided_resources` in your shell
+before using the commands below. Fresh checkouts can use the default.
+
 ```sh
 mkdir -p work/jobs
 cp -n .env.example .env
@@ -46,8 +51,6 @@ After filling in the local settings, validate them with
 The raw exports, Iceberg warehouse, and Spark event logs live in Docker volumes.
 The default Pandas command writes `work/baseline_report.csv`. The measured
 benchmark uses a separate output path inside the named benchmark container.
-If you created volumes using the old Compose location, use
-`docker compose -p provided_resources` from the root to keep using that project.
 
 Version the supplied example configuration, source code, and curated lab
 deliverables. Keep the local environment file, generated datasets, warehouse
@@ -82,7 +85,8 @@ Use an empty or absent output folder.
 docker compose up -d
 docker compose exec -T spark bash -c '
   python /home/jovyan/tools/generate_history.py \
-    --cohort "$COHORT" --scale 0.02 --out /home/jovyan/data/cohort_1-dev-002
+    --cohort "${COHORT:?Set COHORT in .env}" --scale 0.02 \
+    --out "/home/jovyan/data/${COHORT}-dev-002"
 '
 ```
 

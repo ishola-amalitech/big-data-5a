@@ -42,8 +42,9 @@ SAMPLE_COLUMNS = ("quantity", "unit_price_ghs", "discount_ghs", "status")
 def read_order_lines(spark: SparkSession, root: Path) -> tuple[DataFrame, int]:
     """Read the validated layouts together and return the raw footer total."""
     files, counts = inventory_parquet(root, "orders", SOURCE_SCHEMAS)
-    # A union needs one type for customer IDs. Convert legacy integers to text
-    # without changing the platform prefix or stripping its leading zeroes.
+    # The checked legacy field is signed int64. Spark renders every value as
+    # exact decimal text and preserves nulls. The platform field is already
+    # string, so this common projection also preserves prefixes and zeroes.
     layouts = iter(
         read_parquet(spark, SOURCE_SCHEMAS[era], paths)
         .withColumn("customer_id", F.col("customer_id").cast("string"))

@@ -38,9 +38,13 @@ SOURCE_SCHEMAS: dict[str, pa.Schema] = {
 }
 
 
+# Show the timestamp and price representations without printing event,
+# session, customer, product, or order identifiers.
+SAMPLE_COLUMNS = {
+    "legacy": ("event_type", "event_ts", "price_ghs"),
+    "platform": ("event_type", "event_ts", "price_pesewas"),
+}
+
+
 if __name__ == "__main__":
-    # In sample mode, show the columns that make the era differences visible.
-    inspect_export("clickstream", SOURCE_SCHEMAS, {
-        "legacy": ("event_type", "event_ts", "price_ghs"),
-        "platform": ("event_type", "event_ts", "price_pesewas"),
-    })
+    inspect_export("clickstream", SOURCE_SCHEMAS, SAMPLE_COLUMNS)

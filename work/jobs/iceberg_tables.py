@@ -7,10 +7,22 @@ from pyspark.sql import DataFrame, SparkSession, functions as F
 from pyspark.sql.functions.partitioning import months
 
 
+BENCHMARK_NAMESPACE = re.compile(r"benchmark_curated(?:_[a-z0-9_]+)?")
+
+
+def benchmark_namespace(value: str) -> str:
+    """Restrict scratch benchmark operations to the curated benchmark namespace."""
+    if BENCHMARK_NAMESPACE.fullmatch(value):
+        return value
+    raise ArgumentTypeError("use benchmark_curated or benchmark_curated_<name>")
+
+
 def history_namespace(value: str) -> str:
     """Allow the live history locations and explicitly named benchmark copies."""
-    if value in ("development", "curated") or re.fullmatch(
-        r"benchmark_curated(?:_[a-z0-9_]+)?|recovery_[a-z0-9_]+", value
+    if (
+        value in ("development", "curated")
+        or BENCHMARK_NAMESPACE.fullmatch(value)
+        or re.fullmatch(r"recovery_[a-z0-9_]+", value)
     ):
         return value
     raise ArgumentTypeError("use development, curated, benchmark_curated_<name>, or recovery_<name>")
@@ -52,6 +64,10 @@ def write_monthly_table(
     table = f"lake.{namespace}.{name}"
     writer = rows.writeTo(table)
     if spark.catalog.tableExists(table):
+        # A full refresh must contain data. Check for one row before replacing
+        # the existing snapshot, without running a separate full row count.
+        if rows.isEmpty():
+            raise ValueError(f"Refusing to replace {table} with an empty full refresh")
         # A full refresh replaces rows while preserving the table's metadata,
         # partition evolution, and prior snapshots for audit.
         writer.overwrite(F.lit(True))

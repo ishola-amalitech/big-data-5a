@@ -93,9 +93,13 @@ matching full-volume results, with the same conversion ratio.
 
 Use the [shared SQL job](../work/jobs/benchmark_promotion_report.py) and
 [pinned container runner](../work/benchmarks/run_promotion_benchmark.sh).
-Stage the DuckDB 1.5.4 wheel before the timed runs. These commands run from
-the repository root and record each aggregate CSV under
-`work/data/benchmarks/`. Pass a unique name for each run.
+Run the download command once from the repository root with Spark running.
+It stages the DuckDB 1.5.4 wheel in the shared `work/data/benchmarks/wheels/`
+directory. Both container profiles use that wheel, and installation is
+outside the measured query. Each aggregate CSV is written under
+`work/data/benchmarks/` by default. Pass a unique run name. To redirect the
+reports, set `BENCHMARK_OUTPUT_DIR` to an absolute container path on a writable
+mount that supports hard links. An existing CSV is protected from replacement.
 
 ```bash
 docker compose exec -T spark python -m pip download --only-binary=:all: --no-deps \

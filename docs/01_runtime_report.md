@@ -398,8 +398,10 @@ task duration range. Investigate its per-partition workload and spill
 cost before treating a single hot key as the main rebuild problem.
 
 To repeat, use a new scratch namespace and container name, then compare
-the rebuilt history with the live snapshot. The verification command
-runs outside the timed rebuild.
+the rebuilt history with the live snapshot. The verification has its own
+named container and `BENCHMARK` record. Exit code zero means it passed.
+A mismatch logs the failed check and records a nonzero exit code. Keep
+both records with the results.
 
 ```sh
 BENCHMARK_CURATED_NAMESPACE=benchmark_curated_repeat \
@@ -407,9 +409,18 @@ BENCHMARK_CURATED_NAMESPACE=benchmark_curated_repeat \
     --conf spark.lab5a.event_grouping=single_id --conf spark.sql.shuffle.partitions=64 \
     --conf spark.sql.files.maxPartitionBytes=67108864
 
-docker compose run -T --no-deps --rm --entrypoint spark-submit spark \
-  /home/jovyan/work/jobs/verify_curated_benchmark.py --namespace benchmark_curated_repeat
+BENCHMARK_CURATED_NAMESPACE=benchmark_curated_repeat \
+  bash work/benchmarks/run_curated_benchmark.sh full-verify lab5a-curated-repeat-check
 ```
+
+The verifier compares monthly counts and all promotion measures. It compares
+full rows in spot checks covering February–March for events and March for
+orders. Use `--event-window START END` and `--order-window START END` to change
+those dates. Windows are UTC, with inclusive starts and exclusive ends.
+Use `--reference-namespace` to choose the matching reference if needed.
+For the full run, `BENCHMARK_EXPORT_ROOT` and `BENCHMARK_JOBS_DIR` override
+the container paths. The development check defaults to `<COHORT>-dev-002`
+and accepts a folder name through `BENCHMARK_DEV_DATASET`.
 
 ## Iceberg maintenance rehearsal
 

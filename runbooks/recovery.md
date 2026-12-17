@@ -66,6 +66,10 @@ after retrying.
 
 ## Roll back a table
 
+Pass the fully qualified table name, including `lake`, to Iceberg procedures.
+The interrupted-write rehearsal found that a short name could emit a misleading
+catalog lookup error before resolution. [Rehearsal notes](../postmortems/01-interrupted-iceberg-write.md#recovery-and-follow-up-actions-completed)
+
 First inspect `refs` and `history`. Use a verified ancestor of the current
 main snapshot. Where a failed batch touched multiple tables, choose a
 coherent verified snapshot set and restore every affected table before
